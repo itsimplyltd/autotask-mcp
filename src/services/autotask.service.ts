@@ -738,6 +738,29 @@ export class AutotaskService {
     }
   }
 
+  async getTimeEntry(id: number): Promise<AutotaskTimeEntry | null> {
+    const http = await this.ensureClient();
+    try {
+      return await http.get<AutotaskTimeEntry>('TimeEntries', id);
+    } catch (error) {
+      this.logger.error(`Failed to get time entry ${id}:`, error);
+      throw error;
+    }
+  }
+
+  async updateTimeEntry(id: number, updates: Partial<AutotaskTimeEntry>): Promise<void> {
+    const http = await this.ensureClient();
+    try {
+      this.logger.debug(`Updating time entry ${id}:`, updates);
+      // Partial update only: never fall back to PUT, which would replace the record.
+      await http.update('TimeEntries', id, updates as Record<string, any>, { putFallback: false });
+      this.logger.info(`Time entry ${id} updated successfully`);
+    } catch (error) {
+      this.logger.error(`Failed to update time entry ${id}:`, error);
+      throw error;
+    }
+  }
+
   async getTimeEntries(options: AutotaskQueryOptions = {}): Promise<AutotaskTimeEntry[]> {
     const http = await this.ensureClient();
     try {
@@ -1864,6 +1887,18 @@ export class AutotaskService {
   }
   async createProjectNote(projectId: number, note: Partial<AutotaskProjectNote>): Promise<number> {
     return this.createNoteImpl('projectId', projectId, note as Record<string, any>);
+  }
+
+  async updateProjectNote(projectId: number, noteId: number, updates: Partial<AutotaskProjectNote>): Promise<void> {
+    const http = await this.ensureClient();
+    try {
+      this.logger.debug(`Updating note ${noteId} on project ${projectId}:`, updates);
+      await http.childUpdate('Projects', projectId, 'Notes', noteId, updates as Record<string, any>);
+      this.logger.info(`Note ${noteId} updated on project ${projectId}`);
+    } catch (error) {
+      this.logger.error(`Failed to update note ${noteId} on project ${projectId}:`, error);
+      throw error;
+    }
   }
 
   async getCompanyNote(companyId: number, noteId: number): Promise<AutotaskCompanyNote | null> {
