@@ -64,7 +64,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   // Company tools
   {
     name: 'autotask_search_companies',
-    description: 'Search companies by name or status. Max 200/page.',
+    description: 'Search companies by name, status or classification. Each result includes companyType and classification (picklist IDs; resolve names with autotask_get_field_info for entity Companies). Max 200/page.',
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -76,11 +76,15 @@ export const TOOL_DEFINITIONS: McpTool[] = [
       properties: {
         searchTerm: {
           type: 'string',
-          
+
         },
         isActive: {
           type: 'boolean',
-          
+
+        },
+        classification: {
+          type: 'number',
+          description: 'Only companies with this classification picklist ID (see autotask_get_field_info, entity Companies, field classification)'
         },
         page: {
           type: 'number',
@@ -96,6 +100,22 @@ export const TOOL_DEFINITIONS: McpTool[] = [
       },
       required: []
     }
+  },
+  {
+    name: 'autotask_get_company',
+    description: 'Get one company by ID with all fields (classification, type, owner, address, UDFs) and picklist labels. Use autotask_search_companies to find the ID.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        companyID: {
+          type: 'number',
+          description: 'Company ID (0 is the root company)',
+          minimum: 0
+        }
+      },
+      required: ['companyID']
+    },
+    annotations: { readOnlyHint: true }
   },
   {
     name: 'autotask_create_company',
@@ -556,7 +576,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_get_ticket_details',
-    description: 'Get full ticket details including notes, time entries, and custom fields.',
+    description: 'Get a ticket\'s details: description, status, priority, queue, company, assignee, dates, linked configuration item, resolution and recent notes. Set fullDetails:true for untruncated description/resolution and custom (UDF) fields.',
     _meta: TICKET_CARD_META,
     annotations: {
       readOnlyHint: true,
@@ -1677,7 +1697,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   // Ticket Note Attachments tools
   {
     name: 'autotask_get_ticket_note_attachment',
-    description: 'Get an attachment on a ticket NOTE (e.g. a pasted screenshot or file inside an internal note — distinct from attachments on the ticket itself). With includeData=false (default) returns metadata only — fast, suitable for browsing. With includeData=true returns the base64 binary content via the top-level /TicketNoteAttachments/{id} endpoint (the child endpoint never populates data). The attachment is verified to belong to the given ticketNoteId. Oversized binaries are stripped from the response with a dataOmittedReason field — Autotask attachments can be up to 3 MB, which is ~4 MB as base64 and may exceed the MCP client tool-result limit (~1 MB).',
+    description: 'Get an uploaded file attachment on a ticket note (distinct from attachments on the ticket itself). With includeData=false (default) returns metadata only — any file bytes Autotask included are omitted. With includeData=true returns the base64 file bytes from GET /TicketNotes/{ticketNoteId}/Attachments/{attachmentId}, which is parent-scoped and is the call that populates data for note attachments. If that response omits data, falls back to GET /TicketNoteAttachments/{id} and uses those bytes only when ticketNoteID or parentID matches the note; if the bytes cannot be verified, returns an error instead of reporting the attachment as missing. Oversized binaries are stripped from the response with a dataOmittedReason field — Autotask attachments can be up to 3 MB, which is ~4 MB as base64 and may exceed the MCP client tool-result limit (~1 MB).',
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -1697,7 +1717,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         },
         includeData: {
           type: 'boolean',
-          description: 'Set true to fetch the base64-encoded file bytes. Default false returns metadata only.',
+          description: 'Set true to fetch the base64-encoded file bytes from the note-scoped attachment. Default false returns metadata only (bytes are omitted even if Autotask sent them).',
           default: false
         },
         maxInlineBase64Bytes: {
@@ -2478,6 +2498,10 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         quoteItemType: {
           type: 'number',
           description: 'Quote item type (auto-determined if omitted): 1=Product, 2=Cost, 3=Labor, 4=Expense, 6=Shipping, 11=Service, 12=ServiceBundle'
+        },
+        periodType: {
+          type: 'number',
+          description: 'Billing period: 1=One-Time, 2=Monthly, 3=Quarterly, 4=Semi-Annual, 5=Yearly. Required by Autotask for Product lines; if omitted there, taken from the product, else One-Time.'
         }
       },
       required: ['quoteId', 'quantity']
@@ -3222,7 +3246,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   // Time Entries search tool
   {
     name: 'autotask_search_time_entries',
-    description: 'Search for time entries in Autotask. Returns 25 results per page by default. Time entries can be filtered by resource, ticket, task, date range, or approval status. Use approvalStatus="unapproved" to find entries not yet posted. There is no project filter — Autotask time entries have no project field; to get a project\'s time, call autotask_search_tasks with that projectID and filter by the returned taskId values. Common fan-out target — scope by date range first to avoid Autotask\'s API threshold.',
+    description: 'Search for time entries in Autotask. Returns 25 results per page by default. Time entries can be filtered by resource, ticket, task, date range, or approval status. Use approvalStatus="unapproved" to find entries not yet posted. Each entry includes summaryNotes and internalNotes. There is no project filter — Autotask time entries have no project field; to get a project\'s time, call autotask_search_tasks with that projectID and filter by the returned taskId values. Common fan-out target — scope by date range first to avoid Autotask\'s API threshold.',
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -3782,7 +3806,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_raw_request',
-    description: 'Escape hatch for Autotask REST endpoints not yet wrapped by a typed tool. Use sparingly — typed tools are preferred for safety. The existing Content-Type, Accept, ApiIntegrationcode, UserName, Secret headers are added automatically. The path is resolved against the zone-resolved base URL (https://webservices<N>.autotask.net/ATServicesRest/v1.0). Pass queryParams as a flat object of string/number/boolean values; they will be URL-encoded and appended to the path.',
+    description: 'Escape hatch for Autotask REST endpoints not yet wrapped by a typed tool. Prefer typed tools. The path is relative to the zone v1.0 base (https://webservices<N>.autotask.net/ATServicesRest/v1.0) and must not start with /v1.0. Searches are POST /{Entity}/query with a body of {"filter":[...]}. Example: POST /Companies/query {"filter":[{"op":"eq","field":"id","value":175}]}. Auth headers are added automatically. queryParams is a flat object of string/number/boolean values appended to the path.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -3793,11 +3817,11 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         },
         path: {
           type: 'string',
-          description: 'Path under the Autotask REST v1.0 base (e.g. "/Companies/175" or "/Companies/query")'
+          description: 'Relative path under the v1.0 base. Must not start with /v1.0 (e.g. "/Companies/175" or "/Companies/query")'
         },
         body: {
           type: 'object',
-          description: 'Optional JSON body for POST/PATCH requests',
+          description: 'Optional JSON body. Searches use {"filter":[{"op":"eq","field":"id","value":0}]}',
           additionalProperties: true
         },
         queryParams: {
@@ -3818,7 +3842,7 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   companies: {
     description: 'Search, create, and update companies',
-    tools: ['autotask_search_companies', 'autotask_create_company', 'autotask_update_company', 'autotask_get_company_site_configuration', 'autotask_update_company_site_configuration']
+    tools: ['autotask_search_companies', 'autotask_get_company', 'autotask_create_company', 'autotask_update_company', 'autotask_get_company_site_configuration', 'autotask_update_company_site_configuration']
   },
   contacts: {
     description: 'Search, create, and update contacts',

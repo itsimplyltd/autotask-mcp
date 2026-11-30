@@ -7,7 +7,7 @@
 // deps — only Node 18+ built-in `fetch` via AutotaskHttpClient.
 
 import { resolveAutotaskApiUrl } from '../utils/config';
-import { AutotaskHttpClient, QueryFilter } from './autotask-http';
+import { AutotaskHttpClient, QueryFilter, isAbortError } from './autotask-http';
 import {
   AutotaskContractService,
   AutotaskContractServiceUnit,
@@ -165,7 +165,7 @@ export class AutotaskService {
    */
   async initialize(): Promise<void> {
     try {
-      const { username, secret, integrationCode, apiUrl, impersonationResourceId } = this.config.autotask;
+      const { username, secret, integrationCode, apiUrl, impersonationResourceId, actingUserEmail } = this.config.autotask;
 
       if (!username || !secret || !integrationCode) {
         throw new Error('Missing required Autotask credentials: username, secret, and integrationCode are required');
@@ -181,7 +181,8 @@ export class AutotaskService {
         integrationCode,
         apiUrl,
         this.logger,
-        impersonationResourceId
+        impersonationResourceId,
+        impersonationResourceId === undefined ? actingUserEmail : undefined
       );
       this.logger.info('Autotask HTTP client initialized successfully');
     } catch (error) {
@@ -236,6 +237,9 @@ export class AutotaskService {
       }
       if (options.isActive !== undefined) {
         filters.push({ op: 'eq', field: 'isActive', value: options.isActive });
+      }
+      if (options.classification !== undefined && options.classification !== null) {
+        filters.push({ op: 'eq', field: 'classification', value: options.classification });
       }
 
       const page = Math.max(1, options.page || 1);
@@ -481,7 +485,7 @@ export class AutotaskService {
       }
 
       if (options.unassigned === true) {
-        filters.push({ op: 'eq', field: 'assignedResourceID', value: null });
+        filters.push({ op: 'notExist', field: 'assignedResourceID' }); // Autotask matches nothing on eq null
       } else if (options.assignedResourceID !== undefined) {
         filters.push({ op: 'eq', field: 'assignedResourceID', value: options.assignedResourceID });
       }
@@ -561,7 +565,10 @@ export class AutotaskService {
       resolution: ticket.resolution && ticket.resolution.length > maxNotesLength
         ? ticket.resolution.substring(0, maxNotesLength) + '... [truncated]'
         : ticket.resolution,
-      userDefinedFields: [],
+      // WYREAI-527: UDFs were fetched but blanked here, so the default
+      // (fullDetails:false) response hid them. Keep the ones that hold a
+      // value, trimmed, and drop the empty ones that make up most of the list.
+      userDefinedFields: optimizeUserDefinedFields(ticket.userDefinedFields),
       ...(ticket.purchaseOrderNumber && {
         purchaseOrderNumber: ticket.purchaseOrderNumber.length > 50
           ? ticket.purchaseOrderNumber.substring(0, 50) + '...'
@@ -2036,39 +2043,102 @@ export class AutotaskService {
   // =====================================================
   // Ticket Note Attachments (child of TicketNotes)
   //
-  // Attachments/pasted images on a NOTE, not the ticket itself — closes the
-  // gap where a note's `description` is empty but the note actually carries
-  // one or more files/screenshots in the Autotask UI (autotask-mcp#297).
-  // Same top-level-populates-data / child-omits-data split as
-  // getTicketAttachment above: verified live against
-  // /TicketNoteAttachments/entityInformation/fields (field names differ from
-  // AutotaskTicketAttachment — title/fullPath/attachDate here, not
-  // fileName/createDate), but no live note with an actual attachment was
-  // available to empirically confirm the child endpoint omits `data` the
-  // same way it does for ticket attachments — the split is applied on the
-  // strength of Autotask's consistent attachment-entity design, not a
-  // second empirical reproduction.
+  // Uploaded files on a NOTE, not the ticket itself (#297). File bytes come
+  // from the parent-scoped child GET TicketNotes/{id}/Attachments/{id}.
+  // Autotask's attachment docs show that call returning `data`, and a live
+  // zone 18 reproduction (#315) confirmed it for note attachments — the
+  // opposite of the ticket-attachment split this was originally copied from.
+  // TicketNoteAttachments/{id} is only a fallback when the child response
+  // omits `data`. ticketNoteID is optional on that entity, so a missing
+  // ticketNoteID must not be treated as "wrong note" (that reported a real
+  // attachment as not found). Fallback bytes are used only when ticketNoteID
+  // or parentID matches the requested note.
   // =====================================================
 
   /**
-   * Get an attachment on a ticket note. With `includeData` false (default),
-   * hits the cheap `TicketNotes/{id}/Attachments/{id}` child endpoint and
-   * returns metadata only — it never populates `data` regardless of query
-   * parameters. With `includeData` true, hits the top-level
-   * `TicketNoteAttachments/{id}` entity (the only endpoint that populates
-   * `data`) and enforces that the attachment actually belongs to
-   * `ticketNoteId` — `ticketNoteID` is an optional field on this entity
-   * (Autotask's own field metadata marks it `isRequired: false`, since a
-   * TicketNoteAttachment-shaped row can in principle belong to a different
-   * parent), so scope is verified with strict equality against the
-   * requested id, never merely "present and different" — an omitted or
-   * non-numeric `ticketNoteID` is rejected, not passed through. Base64
-   * payloads longer than `maxInlineBase64Bytes` (default 750,000, ~560 KB
-   * raw) are stripped from the response and replaced with a
-   * `dataOmittedReason` explaining why, since an oversized inline payload
-   * can exceed a typical MCP client's tool-result size limit. Returns
-   * `null` when the attachment does not exist or does not belong to the
-   * given note.
+   * Child GET is documented as `{ items: [attachment] }`. `childGet` unwraps
+   * a singular `item` only, so a collection wrapper would hide `data`.
+   */
+  private static unwrapNoteAttachment(
+    raw: AutotaskTicketNoteAttachment | null,
+    attachmentId: number
+  ): AutotaskTicketNoteAttachment | null {
+    if (!raw || typeof raw !== 'object') return null;
+    if (raw.id !== undefined) return raw;
+    const items = raw.items;
+    if (!Array.isArray(items)) return raw;
+    const records = items.filter(
+      (item): item is AutotaskTicketNoteAttachment => !!item && typeof item === 'object'
+    );
+    if (records.length === 0) return null;
+    const match = records.find((item) => item.id === attachmentId);
+    if (match) return match;
+    // A single id-less row can be the requested attachment. Any other
+    // identified row is a different attachment and must not be returned.
+    const only = records.length === 1 ? records[0] : undefined;
+    return only !== undefined && only.id === undefined ? only : null;
+  }
+
+  private static noteAttachmentHasBytes(data: unknown): data is string {
+    return typeof data === 'string' && data.length > 0;
+  }
+
+  /**
+   * Top-level TicketNoteAttachments/{id} is not parent-scoped. A numeric
+   * ticketNoteID that differs is never overridden by parentID.
+   */
+  private static noteAttachmentOwnedByNote(
+    attachment: AutotaskTicketNoteAttachment,
+    ticketNoteId: number
+  ): boolean {
+    if (attachment.ticketNoteID === ticketNoteId) return true;
+    if (typeof attachment.ticketNoteID === 'number') return false;
+    return attachment.parentID === ticketNoteId;
+  }
+
+  private static missingNoteAttachmentDataError(
+    top: AutotaskTicketNoteAttachment | null,
+    ticketNoteId: number,
+    attachmentId: number
+  ): string {
+    const child =
+      `GET /TicketNotes/${ticketNoteId}/Attachments/${attachmentId} returned the attachment but omitted file bytes`;
+    if (!top) {
+      return (
+        `${child}. GET /TicketNoteAttachments/${attachmentId} returned no record, so the bytes are not available from either endpoint. ` +
+        `If this attachment is a URL or file link rather than an uploaded file, Autotask has no binary to return.`
+      );
+    }
+    if (!AutotaskService.noteAttachmentHasBytes(top.data)) {
+      return (
+        `${child}. GET /TicketNoteAttachments/${attachmentId} also omitted data. ` +
+        `If this attachment is a URL or file link rather than an uploaded file, Autotask has no binary to return.`
+      );
+    }
+    return (
+      `${child}. GET /TicketNoteAttachments/${attachmentId} included data, but it could not be verified as this note's attachment ` +
+      `(ticketNoteID: ${top.ticketNoteID ?? 'missing'}, parentID: ${top.parentID ?? 'missing'}) and was not returned.`
+    );
+  }
+
+  /**
+   * Get an attachment on a ticket note.
+   *
+   * `includeData` false (default) reads
+   * `TicketNotes/{id}/Attachments/{id}` and returns metadata. File bytes are
+   * removed when Autotask included them, so the metadata path stays small.
+   *
+   * `includeData` true uses that same parent-scoped response when it
+   * includes file bytes. If `data` is missing, it tries
+   * `TicketNoteAttachments/{id}` and keeps those bytes only when
+   * `ticketNoteID` equals `ticketNoteId`, or when `ticketNoteID` is absent
+   * and `parentID` equals `ticketNoteId`. Otherwise it throws an error that
+   * names both endpoints — the attachment was found, so a not-found result
+   * would be wrong. Payloads longer than `maxInlineBase64Bytes` (default
+   * 750,000, ~560 KB raw) are replaced with `dataOmittedReason`.
+   *
+   * Returns null when the child route 404s or the record's `ticketNoteID`
+   * is a different note.
    */
   async getTicketNoteAttachment(
     ticketNoteId: number,
@@ -2085,50 +2155,61 @@ export class AutotaskService {
         `Getting ticket note attachment - TicketNoteID: ${ticketNoteId}, AttachmentID: ${attachmentId}, includeData: ${includeData}`
       );
 
-      if (!includeData) {
-        // The child endpoint never populates the `data` field — using it for
-        // the metadata-only path sidesteps the binary download entirely.
-        return await http.childGet<AutotaskTicketNoteAttachment>(
-          'TicketNotes',
-          ticketNoteId,
-          'Attachments',
-          attachmentId
-        );
-      }
+      const childRaw = await http.childGet<AutotaskTicketNoteAttachment>(
+        'TicketNotes',
+        ticketNoteId,
+        'Attachments',
+        attachmentId
+      );
+      const child = AutotaskService.unwrapNoteAttachment(childRaw, attachmentId);
+      if (!child) return null;
 
-      // Only the top-level entity endpoint populates `data`; the child endpoint
-      // omits it regardless of any query parameters.
-      const attachment = await http.get<AutotaskTicketNoteAttachment>('TicketNoteAttachments', attachmentId);
-      if (!attachment) return null;
-
-      // The top-level endpoint accepts any attachment ID, so we have to enforce
-      // parent scope ourselves to honor the (ticketNoteId, attachmentId) contract.
-      // Fail CLOSED: ticketNoteID is documented as optional on this entity
-      // (Autotask field metadata: isRequired: false), so a row that omits it
-      // must be rejected too, not passed through because it isn't a
-      // *mismatched* number. Strict equality catches missing, non-numeric,
-      // AND mismatched values in one check — the earlier `typeof === 'number'
-      // && !==` form let an attachment with no ticketNoteID through
-      // unverified (CodeRabbit PR #300 review).
-      if (attachment.ticketNoteID !== ticketNoteId) {
+      // The child URL is already scoped to this note. Reject only an explicit
+      // mismatch — an omitted ticketNoteID is normal on this route (#315).
+      if (typeof child.ticketNoteID === 'number' && child.ticketNoteID !== ticketNoteId) {
         this.logger.warn(
-          `Ticket note attachment ${attachmentId} does not belong to note ${ticketNoteId} (ticketNoteID: ${attachment.ticketNoteID ?? 'missing'}). Returning null.`
+          `Ticket note attachment ${attachmentId} does not belong to note ${ticketNoteId} (ticketNoteID: ${child.ticketNoteID}). Returning null.`
         );
         return null;
       }
 
-      // Oversized binaries arrive truncated/garbled at the MCP client. Strip
-      // and surface a reason so the caller knows to fetch out-of-band rather
-      // than wondering why the response is broken.
-      if (typeof attachment.data === 'string' && attachment.data.length > maxInlineBase64Bytes) {
-        const decodedBytes = Buffer.byteLength(attachment.data, 'base64');
+      let attachment = child;
+      if (includeData && !AutotaskService.noteAttachmentHasBytes(attachment.data)) {
+        const top = await http.get<AutotaskTicketNoteAttachment>('TicketNoteAttachments', attachmentId);
+        if (
+          top &&
+          AutotaskService.noteAttachmentHasBytes(top.data) &&
+          AutotaskService.noteAttachmentOwnedByNote(top, ticketNoteId)
+        ) {
+          attachment = { ...attachment, data: top.data };
+        } else {
+          throw new Error(
+            AutotaskService.missingNoteAttachmentDataError(top, ticketNoteId, attachmentId)
+          );
+        }
+      }
+
+      if (!includeData) {
+        if (attachment.data !== undefined) {
+          const { data: _omitted, ...rest } = attachment;
+          return rest;
+        }
+        return attachment;
+      }
+
+      if (
+        AutotaskService.noteAttachmentHasBytes(attachment.data) &&
+        attachment.data.length > maxInlineBase64Bytes
+      ) {
+        const payload = attachment.data;
+        const decodedBytes = Buffer.byteLength(payload, 'base64');
         const reason =
-          `Attachment data omitted: base64 length ${attachment.data.length} bytes ` +
+          `Attachment data omitted: base64 length ${payload.length} bytes ` +
           `(${decodedBytes} bytes decoded) exceeds inline limit of ${maxInlineBase64Bytes} bytes. ` +
           `Fetch directly from Autotask, or call again with a larger maxInlineBase64Bytes (caveat: ` +
           `the MCP client may reject the oversized response).`;
         this.logger.warn(
-          `getTicketNoteAttachment: stripping oversized data for attachment ${attachmentId} (${attachment.data.length} base64 bytes)`
+          `getTicketNoteAttachment: stripping oversized data for attachment ${attachmentId} (${payload.length} base64 bytes)`
         );
         const { data: _omitted, ...rest } = attachment;
         return { ...rest, dataOmittedReason: reason };
@@ -2686,13 +2767,22 @@ export class AutotaskService {
         throw new Error('quoteID is required to create a quote item');
       }
 
+      // Autotask rejects Product(1) lines without a periodType. Take it from the
+      // product's catalog entry, as the Autotask UI does, else One-Time(1).
+      let periodType = item.periodType;
+      if (periodType == null && quoteItemType === 1) {
+        const product = item.productID ? await this.getProduct(item.productID) : null;
+        periodType = product?.periodType ?? 1;
+      }
+
       const quoteItem = {
         unitDiscount: 0,
         lineDiscount: 0,
         percentageDiscount: 0,
         isOptional: false,
         ...item,
-        quoteItemType: item.quoteItemType || quoteItemType,
+        quoteItemType,
+        periodType,
       };
       this.logger.debug('Creating quote item:', quoteItem);
       // QuoteItems are child of Quotes: POST /Quotes/{quoteId}/Items
@@ -2858,9 +2948,9 @@ export class AutotaskService {
 
       const approvalStatus = (options as any).approvalStatus;
       if (approvalStatus === 'unapproved') {
-        filters.push({ op: 'eq', field: 'billingApprovalDateTime', value: null });
+        filters.push({ op: 'notExist', field: 'billingApprovalDateTime' });
       } else if (approvalStatus === 'approved') {
-        filters.push({ op: 'isnotnull', field: 'billingApprovalDateTime' });
+        filters.push({ op: 'exist', field: 'billingApprovalDateTime' });
       }
 
       if ((options as any).billable !== undefined) {
@@ -2994,7 +3084,13 @@ export class AutotaskService {
     const http = await this.ensureClient();
     try {
       this.logger.debug('Creating service call ticket:', data);
-      const id = await http.create('ServiceCallTickets', data);
+      // ServiceCallTickets is a child of ServiceCalls: Autotask only accepts creates
+      // on the parent route. The flat POST /ServiceCallTickets returns an IIS HTML 404.
+      const serviceCallID = data.serviceCallID;
+      if (typeof serviceCallID !== 'number') {
+        throw new Error('serviceCallID is required to link a ticket to a service call');
+      }
+      const id = await http.childCreate('ServiceCalls', serviceCallID, 'Tickets', data);
       this.logger.info(`Service call ticket created with ID: ${id}`);
       return id;
     } catch (error) {
@@ -3007,7 +3103,16 @@ export class AutotaskService {
     const http = await this.ensureClient();
     try {
       this.logger.debug(`Deleting service call ticket ${id}`);
-      await http.delete('ServiceCallTickets', id);
+      // Child entity: deletes go through DELETE /ServiceCalls/{serviceCallID}/Tickets/{id}.
+      const [row] = await http.query<AutotaskServiceCallTicket>(
+        'ServiceCallTickets',
+        [{ op: 'eq', field: 'id', value: id }],
+        { maxRecords: 1 }
+      );
+      if (!row || typeof row.serviceCallID !== 'number') {
+        throw new Error(`Service call ticket ${id} not found`);
+      }
+      await http.childDelete('ServiceCalls', row.serviceCallID, 'Tickets', id);
       this.logger.info(`Service call ticket ${id} deleted`);
     } catch (error) {
       this.logger.error(`Failed to delete service call ticket ${id}:`, error);
@@ -3046,7 +3151,13 @@ export class AutotaskService {
     const http = await this.ensureClient();
     try {
       this.logger.debug('Creating service call ticket resource:', data);
-      const id = await http.create('ServiceCallTicketResources', data);
+      // ServiceCallTicketResources is a child of ServiceCallTickets:
+      // POST /ServiceCallTickets/{serviceCallTicketID}/Resources.
+      const serviceCallTicketID = data.serviceCallTicketID;
+      if (typeof serviceCallTicketID !== 'number') {
+        throw new Error('serviceCallTicketID is required to assign a resource to a service call ticket');
+      }
+      const id = await http.childCreate('ServiceCallTickets', serviceCallTicketID, 'Resources', data);
       this.logger.info(`Service call ticket resource created with ID: ${id}`);
       return id;
     } catch (error) {
@@ -3059,7 +3170,16 @@ export class AutotaskService {
     const http = await this.ensureClient();
     try {
       this.logger.debug(`Deleting service call ticket resource ${id}`);
-      await http.delete('ServiceCallTicketResources', id);
+      // Child entity: DELETE /ServiceCallTickets/{serviceCallTicketID}/Resources/{id}.
+      const [row] = await http.query<AutotaskServiceCallTicketResource>(
+        'ServiceCallTicketResources',
+        [{ op: 'eq', field: 'id', value: id }],
+        { maxRecords: 1 }
+      );
+      if (!row || typeof row.serviceCallTicketID !== 'number') {
+        throw new Error(`Service call ticket resource ${id} not found`);
+      }
+      await http.childDelete('ServiceCallTickets', row.serviceCallTicketID, 'Resources', id);
       this.logger.info(`Service call ticket resource ${id} deleted`);
     } catch (error) {
       this.logger.error(`Failed to delete service call ticket resource ${id}:`, error);
@@ -3107,11 +3227,16 @@ export class AutotaskService {
   // Field info / picklists
   // =====================================================
 
-  async getFieldInfo(entityType: string): Promise<FieldInfo[]> {
+  /**
+   * Field metadata (incl. picklist values) for an entity. `opts.signal` is
+   * optional; aborting it cancels the lookup (rejects with an AbortError,
+   * nothing is cached).
+   */
+  async getFieldInfo(entityType: string, opts?: { signal?: AbortSignal }): Promise<FieldInfo[]> {
     const http = await this.ensureClient();
     try {
       this.logger.debug(`Getting field info for entity: ${entityType}`);
-      const { fields: rawFields } = await http.fieldInfo(entityType);
+      const { fields: rawFields } = await http.fieldInfo(entityType, opts);
       return rawFields.map((field: any): FieldInfo => ({
         name: field.name,
         dataType: field.dataType,
@@ -3137,7 +3262,11 @@ export class AutotaskService {
         picklistParentValueField: field.picklistParentValueField,
       }));
     } catch (error) {
-      this.logger.error(`Failed to get field info for ${entityType}:`, error);
+      if (isAbortError(error)) {
+        this.logger.debug(`Field info lookup for ${entityType} was cancelled`);
+      } else {
+        this.logger.error(`Failed to get field info for ${entityType}:`, error);
+      }
       throw error;
     }
   }
@@ -3198,3 +3327,24 @@ export class AutotaskService {
 // for tooling that may not see usage inside AutotaskHttpClient (it's used
 // there). This re-export is harmless.
 export { resolveAutotaskApiUrl };
+
+const MAX_OPTIMIZED_UDF_VALUE_LENGTH = 200;
+const OPTIMIZED_UDF_TRUNCATION_MARKER = '... [truncated]';
+
+/** Non-empty UDFs only, each value capped for the optimized (non-full) ticket view. */
+function optimizeUserDefinedFields(udfs: AutotaskTicket['userDefinedFields']): NonNullable<AutotaskTicket['userDefinedFields']> {
+  if (!Array.isArray(udfs)) return [];
+  return udfs
+    .filter((u) => u && typeof u.name === 'string' && u.value !== undefined && u.value !== null && String(u.value).trim() !== '')
+    .map((u) => {
+      const value = String(u.value);
+      return {
+        name: u.name,
+        // The cap includes the marker, so a truncated value is exactly 200 chars.
+        value: value.length > MAX_OPTIMIZED_UDF_VALUE_LENGTH
+          ? value.substring(0, MAX_OPTIMIZED_UDF_VALUE_LENGTH - OPTIMIZED_UDF_TRUNCATION_MARKER.length)
+            + OPTIMIZED_UDF_TRUNCATION_MARKER
+          : value,
+      };
+    });
+}
