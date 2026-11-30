@@ -1081,6 +1081,60 @@ export const TOOL_DEFINITIONS: McpTool[] = [
     }
   },
 
+  {
+    name: 'autotask_update_time_entry',
+    description: 'Update an existing time entry in Autotask by its ID. Only the supplied fields are changed. At least one field besides id is required.',
+    annotations: {
+      title: 'Update time entry',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: {
+          type: 'number',
+          description: 'The ID of the time entry to update'
+        },
+        roleID: {
+          type: 'number',
+          description: 'Role ID for a ticket/task time entry — must be one of the logging resource\'s active roles (see autotask_search_resource_roles).'
+        },
+        roleName: {
+          type: 'string',
+          description: 'Name of the logging resource\'s role, e.g. "Help Desk", used instead of roleID. Case-insensitive; must match exactly one of the resource\'s active roles.'
+        },
+        dateWorked: {
+          type: 'string',
+          description: 'Date worked (YYYY-MM-DD format)'
+        },
+        startDateTime: {
+          type: 'string',
+          description: 'Start date/time (ISO format)'
+        },
+        endDateTime: {
+          type: 'string',
+          description: 'End date/time (ISO format)'
+        },
+        hoursWorked: {
+          type: 'number',
+          description: 'Number of hours worked'
+        },
+        summaryNotes: {
+          type: 'string',
+          description: 'Summary notes for the time entry'
+        },
+        internalNotes: {
+          type: 'string',
+          description: 'Internal notes for the time entry'
+        }
+      },
+      required: ['id']
+    }
+  },
+
   // Project tools
   {
     name: 'autotask_search_projects',
@@ -1551,6 +1605,48 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         }
       },
       required: ['projectId', 'description']
+    }
+  },
+
+  {
+    name: 'autotask_update_project_note',
+    description: 'Update an existing note on a project. Only the supplied fields are changed. At least one of title, description, noteType or publish is required.',
+    annotations: {
+      title: 'Update project note',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: {
+          type: 'number',
+          description: 'The project ID the note belongs to'
+        },
+        noteId: {
+          type: 'number',
+          description: 'The ID of the note to update'
+        },
+        title: {
+          type: 'string',
+          description: 'Note title'
+        },
+        description: {
+          type: 'string',
+          description: 'Note content'
+        },
+        noteType: {
+          type: 'number',
+          description: 'Note type (1=General, 2=Appointment, 3=Task, 4=Ticket, 5=Project, 6=Opportunity)'
+        },
+        publish: {
+          type: 'number',
+          description: 'Publish visibility (1=All Autotask Users, 2=Internal Project Team, 3=Project Team)'
+        }
+      },
+      required: ['projectId', 'noteId']
     }
   },
 
@@ -3854,11 +3950,11 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   projects: {
     description: 'Search, create, and update projects, tasks, phases, and project notes',
-    tools: ['autotask_search_projects', 'autotask_create_project', 'autotask_update_project', 'autotask_search_tasks', 'autotask_create_task', 'autotask_list_phases', 'autotask_create_phase', 'autotask_get_project_note', 'autotask_search_project_notes', 'autotask_create_project_note']
+    tools: ['autotask_search_projects', 'autotask_create_project', 'autotask_update_project', 'autotask_search_tasks', 'autotask_create_task', 'autotask_list_phases', 'autotask_create_phase', 'autotask_get_project_note', 'autotask_search_project_notes', 'autotask_create_project_note', 'autotask_update_project_note']
   },
   time_and_billing: {
     description: 'Time entries, billing items, and expense management',
-    tools: ['autotask_create_time_entry', 'autotask_search_time_entries', 'autotask_search_billing_items', 'autotask_get_billing_item', 'autotask_search_billing_item_approval_levels', 'autotask_get_expense_report', 'autotask_search_expense_reports', 'autotask_create_expense_report', 'autotask_create_expense_item']
+    tools: ['autotask_create_time_entry', 'autotask_update_time_entry', 'autotask_search_time_entries', 'autotask_search_billing_items', 'autotask_get_billing_item', 'autotask_search_billing_item_approval_levels', 'autotask_get_expense_report', 'autotask_search_expense_reports', 'autotask_create_expense_report', 'autotask_create_expense_item']
   },
   financial: {
     description: 'Quotes, quote items, opportunities, invoices, and contracts',

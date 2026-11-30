@@ -1339,6 +1339,26 @@ export class AutotaskToolHandler {
         const id = await s.createTimeEntry(a); return { result: id, message: `Successfully created time entry with ID: ${id}` };
       }],
 
+      ['autotask_update_time_entry', async (a) => {
+        const { id, roleID, roleName, dateWorked, startDateTime, endDateTime, hoursWorked, summaryNotes, internalNotes } = a;
+        const fields: Record<string, any> = { roleID, dateWorked, startDateTime, endDateTime, hoursWorked, summaryNotes, internalNotes };
+        const payload: Record<string, any> = {};
+        for (const [k, v] of Object.entries(fields)) if (v !== undefined) payload[k] = v;
+        if (roleName !== undefined && payload.roleID === undefined) {
+          // A role name is only meaningful for the resource that logged the time.
+          const entry = await s.getTimeEntry(id);
+          if (!entry || !entry.resourceID) {
+            throw new Error(`Time entry ${id} not found or has no resource; cannot resolve roleName "${roleName}". Pass roleID instead.`);
+          }
+          payload.roleID = await s.resolveRoleForResource(entry.resourceID, roleName);
+        }
+        if (Object.keys(payload).length === 0) {
+          throw new Error('No fields to update. Provide at least one of roleID, roleName, dateWorked, startDateTime, endDateTime, hoursWorked, summaryNotes, internalNotes.');
+        }
+        await s.updateTimeEntry(id, payload);
+        return { result: id, message: `Successfully updated time entry ${id}` };
+      }],
+
       // Projects
       ['autotask_search_projects', async (a) => {
         const r = await s.searchProjects(a); return { result: r, message: `Found ${r.length} projects` };
@@ -1549,6 +1569,17 @@ export class AutotaskToolHandler {
       ['autotask_create_project_note', async (a) => {
         const id = await s.createProjectNote(a.projectId, { title: a.title, description: a.description, noteType: a.noteType, publish: a.publish ?? 1, isAnnouncement: a.isAnnouncement ?? false });
         return { result: id, message: `Successfully created project note with ID: ${id}` };
+      }],
+      ['autotask_update_project_note', async (a) => {
+        const { projectId, noteId, title, description, noteType, publish } = a;
+        const fields: Record<string, any> = { title, description, noteType, publish };
+        const payload: Record<string, any> = {};
+        for (const [k, v] of Object.entries(fields)) if (v !== undefined) payload[k] = v;
+        if (Object.keys(payload).length === 0) {
+          throw new Error('No fields to update. Provide at least one of title, description, noteType, publish.');
+        }
+        await s.updateProjectNote(projectId, noteId, payload);
+        return { result: noteId, message: `Successfully updated project note ${noteId}` };
       }],
       ['autotask_get_company_note', async (a) => {
         const r = await s.getCompanyNote(a.companyId, a.noteId); return { result: r, message: 'Company note retrieved successfully' };
