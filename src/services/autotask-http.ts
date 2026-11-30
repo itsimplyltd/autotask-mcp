@@ -31,6 +31,21 @@ function assertValidId(action: string, id: unknown, { allowZero = false }: { all
 }
 
 /**
+ * An id that goes into a request path, as a number. Accepts an integer or a
+ * string of digits (tool arguments arrive either way); anything else is refused
+ * before a request is built, so the path always has the shape the caller meant.
+ */
+function pathId(action: string, id: unknown, { allowZero = false }: { allowZero?: boolean } = {}): number {
+  const n = typeof id === 'string' && /^[0-9]{1,16}$/.test(id) ? Number(id) : id;
+  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < (allowZero ? 0 : 1)) {
+    throw new Error(
+      `Cannot ${action}: record id must be ${allowZero ? 'a non-negative' : 'a positive'} integer, got ${id === undefined ? 'undefined' : JSON.stringify(id)}. No request was sent.`
+    );
+  }
+  return n;
+}
+
+/**
  * Whether a failed response looks like a permissions problem. Autotask has no
  * distinct status for "impersonation not permitted", so this is a heuristic:
  * 401/403, or a body that talks about permissions. A 500 such as "No matching
@@ -898,8 +913,10 @@ export class AutotaskHttpClient {
    * GET /{Entity}/{id} — returns the entity, or null on 404.
    */
   async get<T>(entity: string, id: number): Promise<T | null> {
+    // Id 0 is real for some entities (the root company is Companies/0).
+    const recordId = pathId(`get ${entity}`, id, { allowZero: true });
     try {
-      const res = await this.request<{ item?: T } & T>('GET', `/${entity}/${id}`);
+      const res = await this.request<{ item?: T } & T>('GET', `/${entity}/${recordId}`);
       // Autotask returns { item: {...} } but some legacy routes return the entity at top level.
       return ((res as any)?.item ?? (res as any)) || null;
     } catch (err) {
@@ -1067,10 +1084,12 @@ export class AutotaskHttpClient {
     childEntity: string,
     childId: number
   ): Promise<T | null> {
+    const parent = pathId(`get ${parentEntity}/${childEntity} (parent)`, parentId, { allowZero: true });
+    const child = pathId(`get ${parentEntity}/${childEntity}`, childId);
     try {
       const res = await this.request<{ item?: T } & T>(
         'GET',
-        `/${parentEntity}/${parentId}/${childEntity}/${childId}`
+        `/${parentEntity}/${parent}/${childEntity}/${child}`
       );
       return ((res as any)?.item ?? (res as any)) || null;
     } catch (err) {
@@ -1095,6 +1114,7 @@ export class AutotaskHttpClient {
     // Per-page size sent to Autotask must respect AUTOTASK_MAX_PAGE_SIZE.
     // childQuery does not walk nextPageUrl, so the request gets at most a
     // single page; clamping is the only thing that matters here.
+    const parent = pathId(`query ${parentEntity}/${childEntity} (parent)`, parentId, { allowZero: true });
     const pageSize = Math.min(opts.maxRecords ?? AUTOTASK_MAX_PAGE_SIZE, AUTOTASK_MAX_PAGE_SIZE);
     const body: Record<string, any> = {
       filter,
@@ -1106,7 +1126,7 @@ export class AutotaskHttpClient {
     try {
       const res = await this.request<QueryResponse<T>>(
         'POST',
-        `/${parentEntity}/${parentId}/${childEntity}/query`,
+        `/${parentEntity}/${parent}/${childEntity}/query`,
         body
       );
       return res?.items || [];
@@ -1116,7 +1136,7 @@ export class AutotaskHttpClient {
         // Fallback: GET /{Parent}/{id}/{Child} returns { items: [...] }
         const res = await this.request<QueryResponse<T>>(
           'GET',
-          `/${parentEntity}/${parentId}/${childEntity}`
+          `/${parentEntity}/${parent}/${childEntity}`
         );
         return res?.items || [];
       }
@@ -1133,9 +1153,10 @@ export class AutotaskHttpClient {
     childEntity: string,
     body: any
   ): Promise<number> {
+    const parent = pathId(`create ${parentEntity}/${childEntity} (parent)`, parentId, { allowZero: true });
     const res = await this.request<{ itemId?: number; item?: { id?: number }; id?: number }>(
       'POST',
-      `/${parentEntity}/${parentId}/${childEntity}`,
+      `/${parentEntity}/${parent}/${childEntity}`,
       body
     );
     const id = res?.itemId ?? res?.item?.id ?? res?.id;
@@ -1176,9 +1197,11 @@ export class AutotaskHttpClient {
     childEntity: string,
     childId: number
   ): Promise<void> {
+    const parent = pathId(`delete ${parentEntity}/${childEntity} (parent)`, parentId, { allowZero: true });
+    const child = pathId(`delete ${parentEntity}/${childEntity}`, childId);
     await this.request<void>(
       'DELETE',
-      `/${parentEntity}/${parentId}/${childEntity}/${childId}`
+      `/${parentEntity}/${parent}/${childEntity}/${child}`
     );
   }
 }
