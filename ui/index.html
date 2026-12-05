@@ -138,6 +138,20 @@
         cursor: pointer;
       }
       .btn:disabled { opacity: 0.5; cursor: default; }
+      .btn--outline {
+        background: transparent;
+        color: var(--brand-primary);
+        box-shadow: inset 0 0 0 1px var(--brand-primary);
+      }
+      .autotask-link { margin-top: 12px; }
+      .link-fallback {
+        margin-top: 6px;
+        font-size: 12px;
+        color: var(--brand-muted);
+        user-select: all;
+        overflow-wrap: anywhere;
+      }
+      .link-fallback[hidden] { display: none; }
       .loading { color: var(--brand-muted); font-style: italic; }
     </style>
     <!-- BRAND_INJECT: a server/gateway replaces this comment with

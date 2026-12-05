@@ -620,6 +620,11 @@ export class AutotaskHttpClient {
     return this.resolvedBaseUrl;
   }
 
+  /** The zone-resolved REST base URL (with /v1.0). Used to derive the web UI host for card links. */
+  async getResolvedBaseUrl(signal?: AbortSignal): Promise<string> {
+    return this.baseUrl(signal);
+  }
+
   private headers(impersonation?: Impersonation): Record<string, string> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',

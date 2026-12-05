@@ -7,6 +7,7 @@
 // deps — only Node 18+ built-in `fetch` via AutotaskHttpClient.
 
 import { resolveAutotaskApiUrl } from '../utils/config';
+import { resolveAutotaskWebBase } from '../utils/web-url';
 import { AutotaskHttpClient, QueryFilter, isAbortError } from './autotask-http';
 import { resolveResourceIdByEmail } from './impersonation-resolver';
 import {
@@ -155,6 +156,23 @@ export class AutotaskService {
     // The impersonated resource is part of the key: Autotask applies that
     // technician's permissions, so cached name lists differ per technician.
     return username ? `${username.toLowerCase()}|${impersonationResourceId ?? 'none'}` : null;
+  }
+
+  /**
+   * Autotask web UI base (https://wwN.autotask.net) for card deep links, or
+   * undefined when it cannot be determined. Best-effort: never throws.
+   * AUTOTASK_WEB_URL overrides; otherwise derived from the resolved API URL.
+   */
+  async getWebBase(): Promise<string | undefined> {
+    try {
+      const override = resolveAutotaskWebBase(process.env, undefined);
+      if (override) return override;
+      const client = await this.ensureClient();
+      return resolveAutotaskWebBase(process.env, await client.getResolvedBaseUrl());
+    } catch (error) {
+      this.logger.debug('Autotask web base unavailable; cards will omit links', error);
+      return undefined;
+    }
   }
 
   /**
