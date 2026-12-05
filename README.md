@@ -438,10 +438,12 @@ The server provides 102 tools for interacting with Autotask:
 #### Ticket Operations
 - `autotask_search_tickets` - Search tickets with filters
 - `autotask_get_ticket_details` - Get a ticket by ID: description, status/priority/queue, company, contact, assignee, dates, linked configuration item, resolution, custom fields (UDFs), recent notes and the full record (`fullDetails: true` for untruncated text and all UDFs)
+- `autotask_preview_ticket` - Preview a new ticket (read-only, writes nothing): names resolved, problems flagged, confirmation card to edit and confirm
 - `autotask_create_ticket` - Create new ticket
 
 #### Time Entry Operations
-- `autotask_create_time_entry` - Log time entry
+- `autotask_preview_time_entry` - Preview a time entry (read-only, writes nothing): names resolved, warnings (over 8 hours, future date, completed ticket, overlap, duplicate), confirmation card with a work-type dropdown
+- `autotask_create_time_entry` - Log time entry (`billingCodeID` sets the work type on a ticket/task entry)
 - `autotask_search_time_entries` - Search time entries with filters (resource, ticket, task, date range); each entry includes `summaryNotes` and `internalNotes`
 
 #### Billing Items (Approve and Post Workflow)

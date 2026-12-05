@@ -1,0 +1,362 @@
+/**
+ * Iframe bridge + renderer for the Autotask confirmation card (MCP Apps,
+ * SEP-1865). One static card for both `kind: "ticket"` and
+ * `kind: "timeEntry"`; the draft arrives as the result of
+ * autotask_preview_ticket / autotask_preview_time_entry (data._card).
+ *
+ * Confirm calls autotask_create_ticket / autotask_create_time_entry through
+ * app.callServerTool, sending ONLY that tool's own arguments (see
+ * src/handlers/confirm-payload.ts, where that rule lives and is tested).
+ * Option lists (status, priority, work type) come from the preview; the card
+ * never makes up an id.
+ *
+ * Rendering uses DOM construction, no innerHTML: names, titles and notes can
+ * carry untrusted PSA text, which only ever lands in text nodes.
+ */
+import { App } from "@modelcontextprotocol/ext-apps";
+import {
+  blockingProblems,
+  buildConfirmPayload,
+  parseCreateOutcome,
+  type ConfirmKind,
+  type TicketEdits,
+  type TimeEntryEdits,
+} from "../src/handlers/confirm-payload";
+
+interface Brand {
+  name?: string;
+  logoUrl?: string;
+  primaryColor?: string;
+  accentColor?: string;
+  bg?: string;
+  text?: string;
+}
+declare global {
+  interface Window {
+    __BRAND__?: Brand;
+  }
+}
+
+interface ConfirmOption {
+  id: number | string | null;
+  name: string;
+}
+
+/** Mirror of ConfirmCard in src/handlers/confirm.builder.ts - keep in sync. */
+interface ConfirmCard {
+  kind: ConfirmKind;
+  createTool: string;
+  heading: string;
+  args: Record<string, unknown>;
+  rows: Array<{ label: string; value: string }>;
+  warnings: string[];
+  errors: string[];
+  options: { status?: ConfirmOption[]; priority?: ConfirmOption[]; workType?: ConfirmOption[] };
+  workTypeKey?: "billingCodeID" | "category";
+}
+
+const brand: Brand = window.__BRAND__ ?? {};
+const app = new App({ name: "Autotask Confirmation Card", version: "1.0.0" });
+
+type Phase = "editing" | "sending" | "done" | "cancelled";
+
+function applyBrand(): void {
+  const root = document.documentElement.style;
+  if (brand.primaryColor) root.setProperty("--brand-primary", brand.primaryColor);
+  if (brand.accentColor) root.setProperty("--brand-accent", brand.accentColor);
+  if (brand.bg) root.setProperty("--brand-bg", brand.bg);
+  if (brand.text) root.setProperty("--brand-text", brand.text);
+}
+
+function el(tag: string, className = "", ...children: Array<Node | string | null>): HTMLElement {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  for (const child of children) if (child != null) node.append(child);
+  return node;
+}
+
+function str(v: unknown): string {
+  return v === undefined || v === null ? "" : String(v);
+}
+
+function labelled(label: string, control: HTMLElement): HTMLElement {
+  const wrap = el("label", "edit");
+  wrap.append(el("span", "label", label), control);
+  return wrap;
+}
+
+function input(type: string, value: string, extra: Partial<HTMLInputElement> = {}): HTMLInputElement {
+  const i = document.createElement("input");
+  i.type = type;
+  i.value = value;
+  Object.assign(i, extra);
+  return i;
+}
+
+function textarea(value: string): HTMLTextAreaElement {
+  const t = document.createElement("textarea");
+  t.value = value;
+  return t;
+}
+
+/** A dropdown over server-supplied options; the option value is its index. */
+function select(
+  options: ConfirmOption[],
+  selectedId: unknown,
+  placeholder?: string,
+): HTMLSelectElement {
+  const s = document.createElement("select");
+  if (placeholder) {
+    const o = document.createElement("option");
+    o.value = "";
+    o.textContent = placeholder;
+    s.append(o);
+  }
+  // A value the draft carries that the options lack stays selectable, so
+  // opening the card never silently changes it.
+  if (selectedId !== undefined && selectedId !== null && !options.some((o) => String(o.id) === String(selectedId))) {
+    options.push({ id: selectedId as number | string, name: `#${selectedId}` });
+  }
+  options.forEach((opt, i) => {
+    const o = document.createElement("option");
+    o.value = String(i);
+    o.textContent = opt.name;
+    s.append(o);
+  });
+  const at = options.findIndex((o) => (selectedId === undefined ? o.id === null : String(o.id) === String(selectedId)));
+  s.value = at >= 0 ? String(at) : placeholder ? "" : "0";
+  return s;
+}
+
+function chosen(select: HTMLSelectElement, options: ConfirmOption[]): ConfirmOption | undefined {
+  return select.value === "" ? undefined : options[Number(select.value)];
+}
+
+function render(card: ConfirmCard): void {
+  let phase: Phase = "editing";
+
+  const brandRow = el("div", "brandrow");
+  if (brand.logoUrl) {
+    const logo = document.createElement("img");
+    logo.src = brand.logoUrl;
+    logo.alt = brand.name || "logo";
+    brandRow.append(logo);
+  }
+  if (brand.name) brandRow.append(el("span", "brand", brand.name));
+
+  const messages = el("div", "msgs");
+  const status = el("div", "msgs");
+
+  // Read-only lookups.
+  const rows = el("div", "rows");
+  for (const r of card.rows) {
+    rows.append(el("div", "", el("span", "label", r.label), el("div", "value", r.value)));
+  }
+  const hint = el(
+    "p",
+    "hint",
+    card.rows.length > 0
+      ? "To change any of the names above, say so in the chat and a new preview will be made."
+      : null,
+  );
+
+  // Editable fields, per kind.
+  const controls: HTMLElement[] = [];
+  let readEdits: () => TicketEdits | TimeEntryEdits;
+
+  if (card.kind === "ticket") {
+    const a = card.args;
+    const title = input("text", str(a.title));
+    const description = textarea(str(a.description));
+    const prio = card.options.priority ?? [];
+    const stat = card.options.status ?? [];
+    const priority = select(prio, a.priority);
+    const statusSel = select(stat, a.status);
+    const due = input("text", str(a.dueDateTime), { placeholder: "2026-03-15T17:00:00Z" });
+    controls.push(
+      labelled("Title", title),
+      labelled("Description", description),
+      el("div", "edit__row", labelled("Priority", priority), labelled("Status", statusSel)),
+      labelled("Due (ISO 8601, e.g. 2026-03-15T17:00:00Z)", due),
+    );
+    readEdits = (): TicketEdits => ({
+      title: title.value,
+      description: description.value,
+      priority: chosen(priority, prio)?.id as number | null | undefined,
+      status: chosen(statusSel, stat)?.id as number | null | undefined,
+      dueDateTime: due.value,
+    });
+  } else {
+    const a = card.args;
+    const date = input("date", str(a.dateWorked).slice(0, 10));
+    const hours = input("number", str(a.hoursWorked), { step: "0.25", min: "0" });
+    const start = input("text", str(a.startDateTime), { placeholder: "optional, ISO 8601" });
+    const end = input("text", str(a.endDateTime), { placeholder: "optional, ISO 8601" });
+    const summary = textarea(str(a.summaryNotes));
+    const internal = textarea(str(a.internalNotes));
+    const wt = card.options.workType ?? [];
+    const isCategory = card.workTypeKey === "category";
+    const workType = select(wt, a[card.workTypeKey ?? "billingCodeID"], isCategory ? "Choose a category" : undefined);
+    controls.push(
+      el("div", "edit__row", labelled("Date worked", date), labelled("Hours", hours)),
+      el("div", "edit__row", labelled("Start (optional)", start), labelled("End (optional)", end)),
+      labelled(isCategory ? "Category (work type)" : "Work type", workType),
+      labelled("Summary notes", summary),
+      labelled("Internal notes", internal),
+    );
+    readEdits = (): TimeEntryEdits => {
+      const edits: TimeEntryEdits = {
+        dateWorked: date.value,
+        summaryNotes: summary.value,
+        internalNotes: internal.value,
+        startDateTime: start.value,
+        endDateTime: end.value,
+      };
+      const h = Number.parseFloat(hours.value);
+      if (!Number.isNaN(h)) edits.hoursWorked = h;
+      const pick = chosen(workType, wt);
+      if (isCategory) {
+        if (pick) edits.category = String(pick.id);
+      } else if (pick) {
+        edits.billingCodeID = pick.id as number | null;
+      }
+      return edits;
+    };
+  }
+
+  const confirm = el("button", "btn", "Confirm") as HTMLButtonElement;
+  const cancel = el("button", "btn btn--secondary", "Cancel") as HTMLButtonElement;
+  const allInputs = (): Array<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement> =>
+    Array.from(document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(".edit input, .edit select, .edit textarea"));
+
+  function currentPayload(): Record<string, unknown> {
+    return buildConfirmPayload(card.kind, card.args, readEdits());
+  }
+
+  // Problems Autotask would reject; recomputed on every edit so entering a
+  // due date, for example, frees Confirm.
+  function refresh(): void {
+    if (phase !== "editing") return;
+    const problems = blockingProblems(card.kind, currentPayload());
+    messages.replaceChildren(
+      ...card.warnings.map((w) => el("div", "msg msg--warn", w)),
+      ...problems.map((p) => el("div", "msg msg--error", p)),
+    );
+    confirm.disabled = problems.length > 0;
+  }
+
+  function lock(): void {
+    for (const i of allInputs()) i.disabled = true;
+    cancel.disabled = true;
+  }
+
+  confirm.addEventListener("click", async () => {
+    // One call at a time, and never again after a success.
+    if (phase !== "editing") return;
+    const payload = currentPayload();
+    if (blockingProblems(card.kind, payload).length > 0) return;
+    phase = "sending";
+    confirm.disabled = true;
+    cancel.disabled = true;
+    confirm.textContent = "Creating…";
+    status.replaceChildren();
+    try {
+      const result = await app.callServerTool({ name: card.createTool, arguments: payload });
+      const outcome = parseCreateOutcome(result as Parameters<typeof parseCreateOutcome>[0]);
+      if (!outcome.ok) throw new Error(outcome.error);
+      phase = "done";
+      lock();
+      confirm.textContent = "Created";
+      messages.replaceChildren();
+      root.classList.add("card--done");
+      status.replaceChildren(el("div", "msg msg--ok", await describeResult(card.kind, outcome.id as number, payload)));
+    } catch (error) {
+      phase = "editing";
+      confirm.textContent = "Confirm";
+      cancel.disabled = false;
+      status.replaceChildren(
+        el("div", "msg msg--error", `Not created: ${error instanceof Error ? error.message : String(error)}`),
+      );
+      refresh();
+    }
+  });
+
+  cancel.addEventListener("click", () => {
+    if (phase !== "editing") return;
+    phase = "cancelled";
+    lock();
+    confirm.disabled = true;
+    messages.replaceChildren();
+    root.classList.add("card--cancelled");
+    status.replaceChildren(el("div", "msg msg--muted", "Cancelled. Nothing was created."));
+  });
+
+  const body = el(
+    "div",
+    "card__body",
+    brandRow,
+    el("h1", "", card.heading),
+    messages,
+    rows,
+    hint,
+    ...controls,
+    status,
+    el("div", "actions", confirm, cancel),
+  );
+  const root = el("div", "card", el("div", "card__bar"), body);
+  document.getElementById("root")!.replaceChildren(root);
+
+  for (const i of allInputs()) {
+    i.addEventListener("input", refresh);
+    i.addEventListener("change", refresh);
+  }
+  refresh();
+}
+
+/** The success line: ticket number and id, or time entry id and hours. */
+async function describeResult(kind: ConfirmKind, id: number, payload: Record<string, unknown>): Promise<string> {
+  if (kind === "timeEntry") {
+    return `Time entry created: ID ${id}, ${payload.hoursWorked} hours.`;
+  }
+  // The create tool returns only the new id; read the ticket back for its number.
+  try {
+    const result = (await app.callServerTool({ name: "autotask_get_ticket_details", arguments: { ticketID: id } })) as {
+      structuredContent?: { data?: { ticketNumber?: string } };
+    };
+    const number = result.structuredContent?.data?.ticketNumber;
+    if (number) return `Ticket created: ${number} (ID ${id}).`;
+  } catch {
+    /* the ticket exists; the number is a nicety */
+  }
+  return `Ticket created: ID ${id}.`;
+}
+
+function extractCard(result: {
+  structuredContent?: unknown;
+  content?: Array<{ type: string; text?: string }>;
+}): ConfirmCard | null {
+  const candidates: unknown[] = [result.structuredContent];
+  const text = (result.content ?? []).find((c) => c.type === "text")?.text;
+  if (text) {
+    try {
+      candidates.push(JSON.parse(text));
+    } catch {
+      /* the text summary is not JSON */
+    }
+  }
+  for (const c of candidates) {
+    const card = (c as { data?: { _card?: ConfirmCard } } | undefined)?.data?._card;
+    if (card && (card.kind === "ticket" || card.kind === "timeEntry") && card.args) return card;
+  }
+  return null;
+}
+
+applyBrand();
+
+// Must be set before connect() so the initial tool-result isn't missed.
+app.ontoolresult = (result) => {
+  const card = extractCard(result as Parameters<typeof extractCard>[0]);
+  if (card) render(card);
+};
+
+app.connect();

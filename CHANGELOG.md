@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Added
+
+- **Confirmation cards for creating tickets and time entries.** Two read-only tools, `autotask_preview_ticket` and `autotask_preview_time_entry`, take the same arguments as the create tools and write nothing. Each resolves names (company, contact, queue, resource, role, status, priority, ticket, work type), checks what Autotask would reject (such as a missing `dueDateTime`), and returns the draft with a `_card` for one static MCP Apps card, `ui://autotask/confirm-card.html`, plus a plain-text summary for hosts that cannot show cards. On the card the user edits the title, description, priority, status and due date (tickets) or the date, hours, notes and work type (time entries), then presses Confirm, which calls the create tool through `app.callServerTool` with only that tool's own arguments. Time entries warn about more than 8 hours, a future date, a complete ticket, an overlapping entry and an identical existing entry (the guard against pressing Confirm twice after a reload). `npm run build:ui` now builds both cards (`vite.confirm.config.ts`).
+- **`billingCodeID` on `autotask_create_time_entry`** sets the work type (BillingCodes id, useType 1) of a ticket or task entry; omitted, Autotask applies its default. It is ignored for Regular Time, which takes its work type from `category`.
+
 ### Documentation
 
 - **Impersonation docs** ([WYREAI-791](https://linear.app/wyre-ai/issue/WYREAI-791)). The README's acting-user section now has:

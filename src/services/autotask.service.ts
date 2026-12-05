@@ -8,6 +8,7 @@
 
 import { resolveAutotaskApiUrl } from '../utils/config';
 import { AutotaskHttpClient, QueryFilter, isAbortError } from './autotask-http';
+import { resolveResourceIdByEmail } from './impersonation-resolver';
 import {
   AutotaskContractService,
   AutotaskContractServiceUnit,
@@ -864,6 +865,43 @@ export class AutotaskService {
       this.logger.error(`Failed to resolve billing code "${name}":`, error);
       throw error;
     }
+  }
+
+  /**
+   * Active work types (BillingCodes with useType 1) selectable on a ticket or
+   * task time entry. Feeds the work-type dropdown on the confirm card.
+   */
+  async getWorkTypeBillingCodes(): Promise<Array<{ id: number; name: string }>> {
+    const http = await this.ensureClient();
+    try {
+      const codes = await http.query<{ id: number; name: string }>(
+        'BillingCodes',
+        [
+          { op: 'eq', field: 'useType', value: 1 },
+          { op: 'eq', field: 'isActive', value: true }
+        ],
+        { maxRecords: 500 }
+      );
+      return codes
+        .filter(bc => typeof bc.id === 'number' && typeof bc.name === 'string')
+        .map(bc => ({ id: bc.id, name: bc.name }));
+    } catch (error) {
+      this.logger.error('Failed to get work type billing codes:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * The resource a write made now would be attributed to: the configured
+   * impersonated resource, else the one matching the verified acting-user
+   * email, else undefined (the API user, who has no resource to default to).
+   */
+  async resolveCallerResourceId(): Promise<number | undefined> {
+    const { username, impersonationResourceId, actingUserEmail } = this.config.autotask;
+    if (impersonationResourceId !== undefined) return impersonationResourceId;
+    if (!actingUserEmail || !username) return undefined;
+    const http = await this.ensureClient();
+    return resolveResourceIdByEmail(http, username, actingUserEmail, this.logger);
   }
 
   // =====================================================

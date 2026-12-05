@@ -33,13 +33,15 @@ The Autotask MCP Server exposes 39 tools organized by entity type.
 |------|-------------|----------------|
 | `autotask_search_tickets` | Search for tickets | `searchTerm`, `companyID`, `status`, `priority`, `queueID`, `assignedResourceID` |
 | `autotask_get_ticket_details` | Get one ticket: description, status/priority/queue, company, contact, assignee, dates, linked configuration item, resolution, custom fields (UDFs) and recent notes, then the full ticket record as JSON | `ticketID` (required), `fullDetails` (untruncated description/resolution and all UDFs) |
+| `autotask_preview_ticket` | Preview a new ticket without creating it (read-only). Resolves names, flags what Autotask would reject, and shows a confirmation card (MCP Apps) where the user edits and confirms | same as `autotask_create_ticket` |
 | `autotask_create_ticket` | Create a new ticket | `title`, `companyID` (required), `priority`, `status`, `queueID`, `description` |
 
 ## Time Entries
 
 | Tool | Description | Key Parameters |
 |------|-------------|----------------|
-| `autotask_create_time_entry` | Log time against a ticket | `ticketID` (required), `hoursWorked` (required), `summaryNotes`, `internalNotes`, `dateWorked`, `resourceID` |
+| `autotask_preview_time_entry` | Preview a time entry without creating it (read-only). Resolves names, works out hours from start/end, warns about over 8 hours, future dates, completed tickets, overlaps and identical entries, and shows a confirmation card with a work-type dropdown | same as `autotask_create_time_entry`; `hoursWorked` optional when `startDateTime` and `endDateTime` are given |
+| `autotask_create_time_entry` | Log time against a ticket | `ticketID` (required), `hoursWorked` (required), `summaryNotes`, `internalNotes`, `dateWorked`, `resourceID`, `billingCodeID` (work type) |
 | `autotask_search_time_entries` | Search time entries. Each entry includes `summaryNotes` and `internalNotes` | `resourceId`, `ticketId`, `taskId`, `dateWorkedAfter`, `dateWorkedBefore`, `approvalStatus`, `billable` |
 
 ## Projects

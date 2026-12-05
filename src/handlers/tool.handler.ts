@@ -11,6 +11,7 @@ import { MappingService } from '../utils/mapping.service.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
 import { TOOL_DEFINITIONS, TOOL_CATEGORIES } from './tool.definitions.js';
 import { buildTicketCard, fetchRecentTicketNotes, type RecentTicketNotes, type TicketCard } from './card.builder.js';
+import { buildTicketDraft, buildTimeEntryDraft, formatPreviewText, type ConfirmDraft } from './confirm.builder.js';
 import { vendorStatus } from '../utils/vendor-error.js';
 import { buildTicketSearchParams } from './intent-router.js';
 import { markUntrustedContent } from '../utils/untrusted-content.js';
@@ -177,6 +178,9 @@ export interface McpToolResult {
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
 }
+
+/** Read-only previews that return a confirmation-card draft. */
+const PREVIEW_TOOLS = new Set(['autotask_preview_ticket', 'autotask_preview_time_entry']);
 
 /** The four always-listed discovery/dispatch tools; never returned by keyword search or category listings. */
 const META_TOOL_NAMES = new Set([
@@ -687,7 +691,7 @@ export class AutotaskToolHandler {
       return {
         suggestedTool: 'autotask_create_time_entry',
         suggestedParams: params,
-        description: 'Log a time entry',
+        description: 'Log a time entry (preview it with autotask_preview_time_entry first; the user confirms on the card)',
         requiredParams: [...(!params.ticketID ? ['ticketID'] : []), ...(!params.hoursWorked ? ['hoursWorked'] : [])],
       };
     }
@@ -701,7 +705,7 @@ export class AutotaskToolHandler {
         return {
           suggestedTool: 'autotask_create_ticket',
           suggestedParams: params,
-          description: 'Create a new service ticket',
+          description: 'Create a new service ticket (preview it with autotask_preview_ticket first; the user confirms on the card)',
           // WYREAI-373: params.companyID === undefined, not a truthy check
           // — WYRE Technology's own company id (0) is a valid provided value.
           requiredParams: [...(params.companyID === undefined ? ['companyID'] : []), ...(!params.title ? ['title'] : [])],
@@ -1192,6 +1196,22 @@ export class AutotaskToolHandler {
         const id = await s.createTicket(payload);
         return { result: id, message: `Successfully created ticket with ID: ${id}` };
       }],
+      // Confirmation cards: read-only drafts of the two create calls. They
+      // write nothing; callTool turns the draft into card + text.
+      ['autotask_preview_ticket', async (a) => {
+        const payload = buildTicketPayload(a);
+        await this.fillAssignedResourceRole(payload, a.assignedResourceRoleName);
+        const draft = await buildTicketDraft(payload, {
+          service: s, picklists: this.picklistCache, logger: this.logger,
+        });
+        return { result: draft, message: 'Ticket draft prepared. Nothing has been created.' };
+      }],
+      ['autotask_preview_time_entry', async (a) => {
+        const draft = await buildTimeEntryDraft({ ...a }, {
+          service: s, picklists: this.picklistCache, logger: this.logger,
+        });
+        return { result: draft, message: 'Time entry draft prepared. Nothing has been created.' };
+      }],
       ['autotask_update_ticket', async (a) => {
         const { ticketId, ...rest } = a;
         const payload = buildTicketPayload(rest);
@@ -1336,6 +1356,9 @@ export class AutotaskToolHandler {
           }
         }
         delete a.roleName;
+        // billingCodeID (work type) belongs to ticket/task entries only; Regular
+        // Time takes its work type from the category, so it is ignored there.
+        if (isRegularTime) delete a.billingCodeID;
         const id = await s.createTimeEntry(a); return { result: id, message: `Successfully created time entry with ID: ${id}` };
       }],
 
@@ -2054,6 +2077,19 @@ export class AutotaskToolHandler {
       this.assertValidArguments(name, rawArgs);
 
       const { result, message } = await handler(args);
+
+      // Confirmation-card previews: the draft travels as structuredContent
+      // (the card reads data._card); the model gets a plain-text summary that
+      // ends by telling it to ask before creating. Names and titles in the text
+      // come from Autotask, so it is wrapped like any other free text.
+      if (PREVIEW_TOOLS.has(name)) {
+        const draft = result as ConfirmDraft;
+        this.logger.debug(`Successfully executed tool: ${name}`);
+        return {
+          content: [{ type: 'text', text: markUntrustedContent(name, formatPreviewText(draft)) }],
+          structuredContent: { message, data: { ...draft } },
+        };
+      }
 
       // Check for empty/not-found results and return explicit error to prevent hallucination
       const notFoundMsg = this.buildNotFoundMessage(name, args, result);

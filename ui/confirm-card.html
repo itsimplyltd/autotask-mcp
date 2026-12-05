@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Autotask Confirmation Card</title>
+    <style>
+      /* Same neutral brand tokens as the ticket card (ui/index.html); rebranded
+         through window.__BRAND__ at serve time. */
+      :root {
+        --brand-primary: #2563eb;
+        --brand-accent: #e5e7eb;
+        --brand-bg: #ffffff;
+        --brand-text: #333333;
+        --brand-muted: #666666;
+        --brand-line: #e6e6e6;
+        --brand-warn-bg: #fff7e0;
+        --brand-warn-line: #e0a800;
+        --brand-error-bg: #fdecec;
+        --brand-error-line: #c62828;
+        --brand-ok-bg: #e8f5e9;
+        --brand-ok-line: #2e7d32;
+        --brand-font-heading: system-ui, -apple-system, "Segoe UI", sans-serif;
+        --brand-font-body: system-ui, -apple-system, "Segoe UI", sans-serif;
+        --brand-radius: 4px;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--brand-bg);
+        color: var(--brand-text);
+        font-family: var(--brand-font-body);
+        font-size: 15px;
+        line-height: 1.5;
+        padding: 16px;
+      }
+      .card {
+        max-width: 600px;
+        border: 1px solid var(--brand-line);
+        border-radius: var(--brand-radius);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+        overflow: hidden;
+      }
+      .card__bar { height: 4px; background: var(--brand-primary); }
+      .card--cancelled .card__bar { background: var(--brand-muted); }
+      .card--done .card__bar { background: var(--brand-ok-line); }
+      .card__body { padding: 20px 24px 24px; }
+      .brandrow { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+      .brandrow img { height: 18px; width: auto; }
+      .brand { font-family: var(--brand-font-heading); font-weight: 700; letter-spacing: 0.14em; font-size: 15px; }
+      h1 {
+        font-family: var(--brand-font-heading);
+        color: var(--brand-primary);
+        font-weight: 600;
+        font-size: 21px;
+        line-height: 1.15;
+        margin: 0 0 14px;
+      }
+      .msg { padding: 8px 12px; border-radius: var(--brand-radius); border-left: 3px solid; margin-bottom: 8px; font-size: 14px; }
+      .msg--warn { background: var(--brand-warn-bg); border-color: var(--brand-warn-line); }
+      .msg--error { background: var(--brand-error-bg); border-color: var(--brand-error-line); }
+      .msg--ok { background: var(--brand-ok-bg); border-color: var(--brand-ok-line); }
+      .msg--muted { background: #f5f5f5; border-color: var(--brand-muted); }
+      .msgs { margin-bottom: 12px; }
+      .rows { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; margin-bottom: 8px; }
+      .label {
+        display: block;
+        font-family: var(--brand-font-heading);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        font-size: 11px;
+        color: var(--brand-muted);
+        margin-bottom: 2px;
+      }
+      .value { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+      .hint { font-size: 12px; color: var(--brand-muted); margin: 0 0 16px; }
+      .edit { margin-bottom: 12px; }
+      .edit input, .edit select, .edit textarea {
+        width: 100%;
+        font-family: var(--brand-font-body);
+        font-size: 14px;
+        padding: 7px 10px;
+        border: 1px solid var(--brand-line);
+        border-radius: var(--brand-radius);
+        background: var(--brand-bg);
+        color: var(--brand-text);
+      }
+      .edit textarea { min-height: 72px; resize: vertical; }
+      .edit__row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .actions { display: flex; gap: 8px; margin-top: 16px; }
+      .btn {
+        background: var(--brand-primary);
+        color: #ffffff;
+        border: 0;
+        border-radius: var(--brand-radius);
+        padding: 8px 18px;
+        font-family: var(--brand-font-heading);
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .btn--secondary { background: var(--brand-accent); color: var(--brand-text); }
+      .btn:disabled, input:disabled, select:disabled, textarea:disabled { opacity: 0.55; cursor: default; }
+      .loading { color: var(--brand-muted); font-style: italic; }
+    </style>
+    <!-- BRAND_INJECT: a server/gateway replaces this comment with
+         <script>window.__BRAND__={name,logoUrl,primaryColor,accentColor,bg,text}</script>
+         (see card.builder.ts applyBrandInjection). No injection = neutral defaults. -->
+  </head>
+  <body>
+    <div id="root"><p class="loading">Loading draft…</p></div>
+    <script type="module" src="./confirm-card.ts"></script>
+  </body>
+</html>

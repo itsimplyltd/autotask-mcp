@@ -3,6 +3,7 @@
 
 import { McpTool } from './tool.handler.js';
 import { TICKET_CARD_META } from './card.builder.js';
+import { CONFIRM_CARD_META } from './confirm.builder.js';
 
 // Contract shell fields shared by autotask_create_contract and
 // autotask_create_contracts_bulk (issue #237). Field names match the
@@ -602,7 +603,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_create_ticket',
-    description: 'Create new ticket record',
+    description: 'Create new ticket record. Preview with autotask_preview_ticket first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1020,7 +1021,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   // Time entry tools
   {
     name: 'autotask_create_time_entry',
-    description: 'Create a time entry in Autotask. Can be tied to a ticket or task, OR created as "Regular Time" (no parent) for meetings, admin work, etc. For Regular Time, specify a category like "Internal Meeting", "Office Management", "Training", etc.',
+    description: 'Create a time entry in Autotask. Can be tied to a ticket or task, OR created as "Regular Time" (no parent) for meetings, admin work, etc. For Regular Time, specify a category like "Internal Meeting", "Office Management", "Training", etc. Preview with autotask_preview_time_entry first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1047,6 +1048,10 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         roleName: {
           type: 'string',
           description: 'Name of the logging resource\'s role, e.g. "Help Desk", used instead of roleID. Case-insensitive; must match exactly one of the resource\'s active roles.'
+        },
+        billingCodeID: {
+          type: 'number',
+          description: 'Work type (BillingCodes id, useType 1) for a ticket/task entry. Optional: Autotask applies its default when omitted. Does not apply to Regular Time and is ignored there (as roleID is); Regular Time uses category.'
         },
         category: {
           type: 'string',
@@ -3931,6 +3936,40 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   }
 ];
 
+// Confirmation-card previews. Same arguments as the create tools they preview,
+// derived from them so the two cannot drift. Read-only: they write nothing.
+function previewTool(
+  createName: string,
+  name: string,
+  description: string,
+  required: string[],
+): McpTool {
+  const create = TOOL_DEFINITIONS.find((t) => t.name === createName);
+  if (!create) throw new Error(`${createName} is not defined`);
+  return {
+    name,
+    description,
+    _meta: CONFIRM_CARD_META,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    inputSchema: { ...create.inputSchema, required },
+  };
+}
+
+TOOL_DEFINITIONS.push(
+  previewTool(
+    'autotask_create_ticket',
+    'autotask_preview_ticket',
+    'Preview a new ticket without creating it. Takes the same arguments as autotask_create_ticket. Resolves company, contact, queue, assigned resource and role to names, checks what Autotask would reject (such as a missing dueDateTime), and shows a confirmation card on which the user can edit the title, description, priority, status and due date and press Confirm. Writes nothing. Always preview before autotask_create_ticket.',
+    ['companyID', 'title', 'description'],
+  ),
+  previewTool(
+    'autotask_create_time_entry',
+    'autotask_preview_time_entry',
+    'Preview a time entry without creating it. Takes the same arguments as autotask_create_time_entry, except that hoursWorked may be left out when startDateTime and endDateTime are given, and resourceID/resourceName default to the caller. Resolves the ticket, resource, role and work type to names, warns about entries over 8 hours, future dates, completed tickets, overlaps and identical existing entries, and shows a confirmation card on which the user can edit the date, hours, notes and work type and press Confirm. Writes nothing. Always preview before autotask_create_time_entry.',
+    ['summaryNotes'],
+  ),
+);
+
 export const TOOL_CATEGORIES: Record<string, { description: string; tools: string[] }> = {
   utility: {
     description: 'Connection testing, field/picklist discovery, and the raw REST escape hatch (autotask_raw_request) for endpoints not yet wrapped by a typed tool',
@@ -3946,7 +3985,7 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   tickets: {
     description: 'Search, create, update tickets and manage ticket notes, attachments, charges, checklist items, and audit history',
-    tools: ['autotask_search_tickets', 'autotask_get_ticket_details', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_search_ticket_checklist_items', 'autotask_create_ticket_checklist_item', 'autotask_update_ticket_checklist_item', 'autotask_delete_ticket_checklist_item']
+    tools: ['autotask_search_tickets', 'autotask_get_ticket_details', 'autotask_preview_ticket', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_search_ticket_checklist_items', 'autotask_create_ticket_checklist_item', 'autotask_update_ticket_checklist_item', 'autotask_delete_ticket_checklist_item']
   },
   projects: {
     description: 'Search, create, and update projects, tasks, phases, and project notes',
@@ -3954,7 +3993,7 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   time_and_billing: {
     description: 'Time entries, billing items, and expense management',
-    tools: ['autotask_create_time_entry', 'autotask_update_time_entry', 'autotask_search_time_entries', 'autotask_search_billing_items', 'autotask_get_billing_item', 'autotask_search_billing_item_approval_levels', 'autotask_get_expense_report', 'autotask_search_expense_reports', 'autotask_create_expense_report', 'autotask_create_expense_item']
+    tools: ['autotask_preview_time_entry', 'autotask_create_time_entry', 'autotask_update_time_entry', 'autotask_search_time_entries', 'autotask_search_billing_items', 'autotask_get_billing_item', 'autotask_search_billing_item_approval_levels', 'autotask_get_expense_report', 'autotask_search_expense_reports', 'autotask_create_expense_report', 'autotask_create_expense_item']
   },
   financial: {
     description: 'Quotes, quote items, opportunities, invoices, and contracts',
