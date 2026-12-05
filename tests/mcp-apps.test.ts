@@ -38,8 +38,11 @@ describe('MCP Apps ticket card', () => {
     });
 
     it('no other tools carry UI metadata', () => {
+      // The two confirmation-card previews name their own card
+      // (tests/confirm-cards.test.ts).
+      const confirmCardTools = ['autotask_preview_ticket', 'autotask_preview_time_entry'];
       const others = TOOL_DEFINITIONS.filter(
-        (t) => t._meta && !RENDERABLE_TOOLS.includes(t.name),
+        (t) => t._meta && !RENDERABLE_TOOLS.includes(t.name) && !confirmCardTools.includes(t.name),
       );
       expect(others).toEqual([]);
     });

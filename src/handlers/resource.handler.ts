@@ -10,6 +10,8 @@ import {
   resolveBrandFromEnv,
 } from './card.builder.js';
 import { TICKET_CARD_HTML } from '../generated/ticket-card-html.js';
+import { CONFIRM_CARD_RESOURCE_URI } from './confirm.builder.js';
+import { CONFIRM_CARD_HTML } from '../generated/confirm-card-html.js';
 
 export interface McpResource {
   uri: string;
@@ -48,6 +50,15 @@ export class AutotaskResourceHandler {
         uri: TICKET_CARD_RESOURCE_URI,
         name: 'Autotask Ticket Card',
         description: 'Interactive MCP Apps card rendering an Autotask ticket',
+        mimeType: MCP_APP_RESOURCE_MIME
+      },
+
+      // The confirmation card for autotask_preview_ticket and
+      // autotask_preview_time_entry. One static card, fixed URI, no ids.
+      {
+        uri: CONFIRM_CARD_RESOURCE_URI,
+        name: 'Autotask Confirmation Card',
+        description: 'Interactive MCP Apps card to review, edit and confirm a new ticket or time entry',
         mimeType: MCP_APP_RESOURCE_MIME
       },
 
@@ -121,6 +132,14 @@ export class AutotaskResourceHandler {
         mimeType: MCP_APP_RESOURCE_MIME,
         // Neutral by default; MCP_BRAND_* env vars rebrand at serve time.
         text: applyBrandInjection(TICKET_CARD_HTML, resolveBrandFromEnv())
+      };
+    }
+
+    if (uri === CONFIRM_CARD_RESOURCE_URI) {
+      return {
+        uri,
+        mimeType: MCP_APP_RESOURCE_MIME,
+        text: applyBrandInjection(CONFIRM_CARD_HTML, resolveBrandFromEnv())
       };
     }
 

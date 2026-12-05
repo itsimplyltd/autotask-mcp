@@ -1,0 +1,574 @@
+// Draft builders for the confirmation cards (autotask_preview_ticket and
+// autotask_preview_time_entry).
+//
+// A preview resolves everything a person needs to judge a create call before
+// it happens - names instead of ids, what Autotask would reject, what looks
+// unusual - and writes NOTHING. Every service call in this file is a read.
+//
+// The draft's `args` are exactly what the create tool will be called with
+// (see confirm-payload.ts for the card's side of that contract). The `_card`
+// adds display-only material: names, option lists and warnings.
+
+import { AutotaskService } from '../services/autotask.service.js';
+import { PicklistCache } from '../services/picklist.cache.js';
+import { Logger } from '../utils/logger.js';
+import {
+  ConfirmKind,
+  CREATE_TOOL_FOR_KIND,
+  blockingProblems,
+  hoursBetween,
+} from './confirm-payload.js';
+
+export const CONFIRM_CARD_RESOURCE_URI = 'ui://autotask/confirm-card.html';
+
+/** Tool `_meta` naming the confirm card (same two key forms as TICKET_CARD_META). */
+export const CONFIRM_CARD_META = {
+  'ui/resourceUri': CONFIRM_CARD_RESOURCE_URI,
+  ui: { resourceUri: CONFIRM_CARD_RESOURCE_URI },
+} as const;
+
+/** More than this many hours on one entry draws a warning. */
+export const LONG_ENTRY_HOURS = 8;
+
+/** Label of the work-type option that omits billingCodeID. */
+export const DEFAULT_WORK_TYPE_NAME = 'Autotask default';
+
+export interface ConfirmOption {
+  /** null = leave the field out (Autotask applies its default). */
+  id: number | string | null;
+  name: string;
+}
+
+export interface ConfirmRow {
+  label: string;
+  value: string;
+  /** The payload keys this row displays; the card lists any key no row or input covers. */
+  keys: string[];
+}
+
+/** Mirror of ConfirmCard in ui/confirm-card.ts - keep in sync. */
+export interface ConfirmCard {
+  kind: ConfirmKind;
+  createTool: string;
+  heading: string;
+  /** Exactly the arguments the create tool would be called with. */
+  args: Record<string, unknown>;
+  /** Read-only lookups, by name. Change them in the chat, then preview again. */
+  rows: ConfirmRow[];
+  warnings: string[];
+  /** Things Autotask would reject. Confirm stays disabled until the card clears them. */
+  errors: string[];
+  options: {
+    status?: ConfirmOption[];
+    priority?: ConfirmOption[];
+    workType?: ConfirmOption[];
+  };
+  /** Which create argument the work-type dropdown sets. */
+  workTypeKey?: 'billingCodeID' | 'category';
+}
+
+export interface ConfirmDraft {
+  kind: ConfirmKind;
+  args: Record<string, unknown>;
+  warnings: string[];
+  errors: string[];
+  _card: ConfirmCard;
+}
+
+export interface DraftDeps {
+  service: AutotaskService;
+  picklists: PicklistCache;
+  logger: Logger;
+  /** Injectable clock for the future-date and "today" checks. */
+  now?: Date;
+}
+
+// ---------------------------------------------------------------------------
+// Shared lookups. Each is best-effort: a failed lookup shows the raw id rather
+// than failing the preview.
+// ---------------------------------------------------------------------------
+
+async function picklistOptions(
+  picklists: PicklistCache,
+  entity: string,
+  field: string,
+  logger: Logger,
+): Promise<ConfirmOption[]> {
+  try {
+    const values = await picklists.getPicklistValues(entity, field);
+    return values
+      .filter((v) => v.isActive !== false)
+      .map((v) => ({ id: Number(v.value), name: v.label }))
+      .filter((o) => Number.isFinite(o.id as number));
+  } catch (error) {
+    logger.debug(`Confirm card: picklist ${entity}.${field} unavailable`, error);
+    return [];
+  }
+}
+
+function labelFor(options: ConfirmOption[], id: unknown): string | undefined {
+  if (id === undefined || id === null) return undefined;
+  return options.find((o) => String(o.id) === String(id))?.name ?? `#${id}`;
+}
+
+async function safely<T>(fn: () => Promise<T>, logger: Logger, what: string): Promise<T | undefined> {
+  try {
+    return await fn();
+  } catch (error) {
+    logger.debug(`Confirm card: ${what} lookup failed`, error);
+    return undefined;
+  }
+}
+
+function personName(p: { firstName?: string; lastName?: string } | null | undefined): string | undefined {
+  if (!p) return undefined;
+  const name = [p.firstName, p.lastName].filter(Boolean).join(' ').trim();
+  return name || undefined;
+}
+
+async function roleNameFor(
+  service: AutotaskService,
+  resourceID: number,
+  roleID: number,
+  logger: Logger,
+): Promise<string> {
+  const roles = await safely(() => service.searchResourceRoles(resourceID), logger, 'role');
+  return roles?.find((r) => r.roleID === roleID)?.roleName ?? `Role ${roleID}`;
+}
+
+// ---------------------------------------------------------------------------
+// Ticket
+// ---------------------------------------------------------------------------
+
+const TICKET_PICKLIST_ROWS: Array<[key: string, label: string]> = [
+  ['ticketCategory', 'Category'],
+  ['ticketType', 'Type'],
+  ['issueType', 'Issue type'],
+  ['subIssueType', 'Sub-issue type'],
+  ['source', 'Source'],
+];
+
+/**
+ * Draft a ticket create. `payload` is what autotask_create_ticket will send
+ * (the writable fields, with the assigned resource's role already filled in).
+ */
+export async function buildTicketDraft(
+  payload: Record<string, any>,
+  deps: DraftDeps,
+): Promise<ConfirmDraft> {
+  const { service, picklists, logger } = deps;
+  const warnings: string[] = [];
+  const errors = blockingProblems('ticket', payload);
+
+  const [statusOptions, priorityOptions, queueOptions] = await Promise.all([
+    picklistOptions(picklists, 'Tickets', 'status', logger),
+    picklistOptions(picklists, 'Tickets', 'priority', logger),
+    payload.queueID != null ? picklistOptions(picklists, 'Tickets', 'queueID', logger) : Promise.resolve([]),
+  ]);
+
+  const rows: ConfirmRow[] = [];
+
+  if (payload.companyID !== undefined && payload.companyID !== null) {
+    const company = await safely(() => service.getCompany(payload.companyID), logger, 'company');
+    if (company === null) {
+      errors.push(`Company ${payload.companyID} was not found.`);
+      rows.push({ label: 'Company', value: `ID ${payload.companyID} (not found)`, keys: ['companyID'] });
+    } else {
+      const name = (company as any)?.companyName;
+      rows.push({ label: 'Company', value: name ? String(name) : `ID ${payload.companyID}`, keys: ['companyID'] });
+    }
+  } else {
+    errors.push('A company is required.');
+  }
+
+  if (payload.contactID != null) {
+    const contact = await safely(() => service.getContact(payload.contactID), logger, 'contact');
+    rows.push({ label: 'Contact', value: personName(contact) ?? `ID ${payload.contactID}`, keys: ['contactID'] });
+  }
+
+  if (payload.queueID != null) {
+    rows.push({ label: 'Queue', value: labelFor(queueOptions, payload.queueID) ?? `ID ${payload.queueID}`, keys: ['queueID'] });
+  }
+
+  if (payload.assignedResourceID != null) {
+    const resource = await safely(() => service.getResource(payload.assignedResourceID), logger, 'resource');
+    rows.push({
+      label: 'Assigned resource',
+      value: personName(resource as any) ?? `ID ${payload.assignedResourceID}`,
+      keys: ['assignedResourceID', 'assignedResourceRoleName'],
+    });
+    if (payload.assignedResourceRoleID != null) {
+      rows.push({
+        label: 'Role',
+        value: await roleNameFor(service, payload.assignedResourceID, payload.assignedResourceRoleID, logger),
+        keys: ['assignedResourceRoleID'],
+      });
+    }
+  }
+
+  for (const [key, label] of TICKET_PICKLIST_ROWS) {
+    if (payload[key] == null) continue;
+    const options = await picklistOptions(picklists, 'Tickets', key, logger);
+    rows.push({ label, value: labelFor(options, payload[key]) ?? String(payload[key]), keys: [key] });
+  }
+  const plainRows: Array<[string, string]> = [
+    ['billingCodeID', 'Work type ID'],
+    ['serviceLevelAgreementID', 'SLA ID'],
+    ['estimatedHours', 'Estimated hours'],
+    ['projectID', 'Project ID'],
+  ];
+  for (const [key, label] of plainRows) {
+    if (payload[key] != null) rows.push({ label, value: String(payload[key]), keys: [key] });
+  }
+  if (Array.isArray(payload.ticketAdditionalContacts) && payload.ticketAdditionalContacts.length > 0) {
+    rows.push({
+      label: 'Additional contacts',
+      value: `Contact IDs: ${payload.ticketAdditionalContacts.join(', ')}`,
+      keys: ['ticketAdditionalContacts'],
+    });
+  }
+  if (payload.resolution != null) {
+    rows.push({ label: 'Resolution', value: String(payload.resolution), keys: ['resolution'] });
+  }
+  if (Array.isArray(payload.userDefinedFields) && payload.userDefinedFields.length > 0) {
+    rows.push({
+      label: 'Custom fields',
+      value: payload.userDefinedFields.map((u: any) => `${u?.name} = ${u?.value}`).join('\n'),
+      keys: ['userDefinedFields'],
+    });
+  }
+
+  const args: Record<string, unknown> = { ...payload };
+  const card: ConfirmCard = {
+    kind: 'ticket',
+    createTool: CREATE_TOOL_FOR_KIND.ticket,
+    heading: 'Create ticket',
+    args,
+    rows,
+    warnings,
+    errors,
+    options: {
+      status: [{ id: null, name: DEFAULT_WORK_TYPE_NAME }, ...statusOptions],
+      priority: [{ id: null, name: DEFAULT_WORK_TYPE_NAME }, ...priorityOptions],
+    },
+  };
+  return { kind: 'ticket', args, warnings, errors, _card: card };
+}
+
+// ---------------------------------------------------------------------------
+// Time entry
+// ---------------------------------------------------------------------------
+
+/** YYYY-MM-DD of the latest calendar date that exists anywhere on Earth right now (UTC+14). */
+export function latestCalendarDate(now: Date): string {
+  return new Date(now.getTime() + 14 * 3_600_000).toISOString().slice(0, 10);
+}
+
+export interface TimeEntryWarningInput {
+  hoursWorked: number;
+  dateWorked: string;
+  startDateTime?: string;
+  endDateTime?: string;
+  resourceID: number;
+  ticketID?: number;
+  taskID?: number;
+  /** Ticket or task already complete. */
+  parentComplete: boolean;
+  /** The resource's existing entries on the same date, or undefined when they could not be read. */
+  existing: Array<Record<string, any>> | undefined;
+  now: Date;
+}
+
+const sameParent = (a: Record<string, any>, ticketID?: number, taskID?: number): boolean =>
+  (a.ticketID ?? undefined) === (ticketID ?? undefined) && (a.taskID ?? undefined) === (taskID ?? undefined);
+
+/**
+ * Warnings for a time-entry draft. Thresholds: more than 8 hours; a date after
+ * today; a complete ticket or task; an existing entry for the same resource
+ * that overlaps the start/end; an existing entry identical in ticket (or
+ * task), resource, date and hours - the guard against pressing Confirm twice
+ * after a reload.
+ *
+ * "In the future" means later than the latest calendar date anywhere on Earth,
+ * so a same-day entry is never flagged for the user's time zone. Overlap needs
+ * start and end on both entries; an hours-only draft is checked for identical
+ * entries only.
+ */
+export function timeEntryWarnings(input: TimeEntryWarningInput): string[] {
+  const warnings: string[] = [];
+
+  if (input.hoursWorked > LONG_ENTRY_HOURS) {
+    warnings.push(`This entry is ${input.hoursWorked} hours, more than ${LONG_ENTRY_HOURS} hours in one entry. Check it is not a typo.`);
+  }
+  if (input.dateWorked > latestCalendarDate(input.now)) {
+    warnings.push(`The date worked (${input.dateWorked}) is in the future.`);
+  }
+  if (input.parentComplete) {
+    warnings.push(`This ${input.taskID ? 'task' : 'ticket'} is already complete. Time logged now may be refused or reopen work.`);
+  }
+
+  if (input.existing === undefined) {
+    warnings.push('Existing time entries could not be read, so overlaps and duplicates were not checked.');
+    return warnings;
+  }
+
+  const identical = input.existing.filter(
+    (e) =>
+      e.resourceID === input.resourceID &&
+      String(e.dateWorked ?? '').slice(0, 10) === input.dateWorked &&
+      sameParent(e, input.ticketID, input.taskID) &&
+      typeof e.hoursWorked === 'number' &&
+      Math.abs(e.hoursWorked - input.hoursWorked) < 0.005,
+  );
+  if (identical.length > 0) {
+    warnings.push(
+      `An identical entry already exists (same ${input.taskID ? 'task' : input.ticketID ? 'ticket' : 'Regular Time'}, resource, date and ${input.hoursWorked} hours; time entry ${identical.map((e) => e.id).filter(Boolean).join(', ') || 'found'}). Confirming again would create a duplicate.`,
+    );
+  }
+
+  if (input.startDateTime && input.endDateTime) {
+    const newStart = Date.parse(input.startDateTime);
+    const newEnd = Date.parse(input.endDateTime);
+    const overlapping = input.existing.filter((e) => {
+      if (e.resourceID !== input.resourceID || !e.startDateTime || !e.endDateTime) return false;
+      const start = Date.parse(String(e.startDateTime));
+      const end = Date.parse(String(e.endDateTime));
+      if ([start, end, newStart, newEnd].some(Number.isNaN)) return false;
+      return newStart < end && start < newEnd;
+    });
+    if (overlapping.length > 0) {
+      warnings.push(
+        `This overlaps an existing entry for the same resource (time entry ${overlapping.map((e) => e.id).filter(Boolean).join(', ') || 'found'}).`,
+      );
+    }
+  }
+
+  return warnings;
+}
+
+/**
+ * Draft a time-entry create from the create tool's arguments. Throws the same
+ * errors the create path would (no resource, ambiguous role, unknown
+ * category) so a bad request fails at preview, not at Confirm.
+ */
+export async function buildTimeEntryDraft(
+  a: Record<string, any>,
+  deps: DraftDeps,
+): Promise<ConfirmDraft> {
+  const { service, picklists, logger } = deps;
+  const now = deps.now ?? new Date();
+  const warnings: string[] = [];
+
+  if (a.projectID !== undefined) {
+    throw new Error(`Autotask time entries cannot be logged against a project. Log the time against a task within project ${a.projectID} (taskID), against a ticket (ticketID), or omit both for Regular Time.`);
+  }
+
+  // Resource: named, else the caller. The create tool has no default, so the
+  // draft must carry the resolved id.
+  let resourceID: number | undefined = a.resourceID;
+  if (resourceID === undefined && a.resourceName) {
+    const found = await service.resolveResourceByName(a.resourceName);
+    if (!found) throw new Error(`No resource found matching "${a.resourceName}"`);
+    resourceID = found.id;
+  }
+  if (resourceID === undefined) {
+    resourceID = await service.resolveCallerResourceId();
+  }
+  if (resourceID === undefined) {
+    throw new Error('Cannot tell who is logging this time. Provide resourceName (e.g. "Alex Example") or resourceID.');
+  }
+
+  // Parent.
+  const isRegularTime = !a.ticketID && !a.taskID;
+  let parent: Record<string, any> | null = null;
+  if (a.ticketID) {
+    parent = (await service.getTicket(a.ticketID)) as Record<string, any> | null;
+    if (parent === null) throw new Error(`No Ticket found matching "${a.ticketID}"`);
+  } else if (a.taskID) {
+    parent = (await service.getTask(a.taskID)) as Record<string, any> | null;
+    if (parent === null) throw new Error(`No Task found matching "${a.taskID}"`);
+  }
+
+  // Date and hours.
+  let hoursWorked: number | undefined = a.hoursWorked;
+  if (hoursWorked === undefined && a.startDateTime && a.endDateTime) {
+    hoursWorked = hoursBetween(a.startDateTime, a.endDateTime);
+    if (hoursWorked === undefined) {
+      throw new Error('endDateTime must be later than startDateTime.');
+    }
+  }
+  if (hoursWorked === undefined) {
+    throw new Error('Provide hoursWorked, or both startDateTime and endDateTime so the hours can be worked out.');
+  }
+  const dateWorked: string | undefined = a.dateWorked ?? (a.startDateTime ? String(a.startDateTime).slice(0, 10) : undefined);
+  if (!dateWorked) {
+    throw new Error('Provide dateWorked (YYYY-MM-DD), or a startDateTime to take the date from.');
+  }
+
+  const args: Record<string, unknown> = {};
+  const rows: ConfirmRow[] = [];
+  const options: ConfirmCard['options'] = {};
+  let workTypeKey: ConfirmCard['workTypeKey'];
+
+  if (a.ticketID) args.ticketID = a.ticketID;
+  if (a.taskID) args.taskID = a.taskID;
+  args.resourceID = resourceID;
+
+  const resource = await safely(() => service.getResource(resourceID as number), logger, 'resource');
+  rows.push({ label: 'Resource', value: personName(resource as any) ?? `ID ${resourceID}`, keys: ['resourceID'] });
+
+  if (parent) {
+    const kind = a.taskID ? 'Task' : 'Ticket';
+    const number = parent.ticketNumber ?? parent.taskNumber ?? parent.id;
+    const title = parent.title ?? parent.name;
+    rows.push({ label: kind, value: [number, title].filter(Boolean).join(' - '), keys: [a.taskID ? 'taskID' : 'ticketID'] });
+
+    // Role: named; else the parent's assigned role when assigned to this same
+    // resource; else the resource's own only role. Mirrors the create path.
+    let roleID: number = a.roleID;
+    if (!roleID) {
+      if (a.roleName) {
+        roleID = await service.resolveRoleForResource(resourceID, a.roleName);
+      } else if (parent.assignedResourceRoleID != null && parent.assignedResourceID === resourceID) {
+        roleID = parent.assignedResourceRoleID;
+      } else {
+        roleID = await service.resolveRoleForResource(resourceID);
+      }
+    }
+    args.roleID = roleID;
+    rows.push({ label: 'Role', value: await roleNameFor(service, resourceID, roleID, logger), keys: ['roleID', 'roleName'] });
+
+    // Work type: a BillingCodes id, or Autotask's default when omitted.
+    const codes = (await safely(() => service.getWorkTypeBillingCodes(), logger, 'work types')) ?? [];
+    options.workType = [{ id: null, name: DEFAULT_WORK_TYPE_NAME }, ...codes.map((c) => ({ id: c.id, name: c.name }))];
+    workTypeKey = 'billingCodeID';
+    if (a.billingCodeID !== undefined && a.billingCodeID !== null) {
+      args.billingCodeID = a.billingCodeID;
+      const match = codes.find((c) => c.id === a.billingCodeID);
+      if (!match && codes.length > 0) {
+        warnings.push(`Work type ${a.billingCodeID} is not one of the active work types.`);
+      }
+      rows.push({ label: 'Work type', value: match?.name ?? `#${a.billingCodeID}`, keys: ['billingCodeID'] });
+    } else {
+      rows.push({ label: 'Work type', value: DEFAULT_WORK_TYPE_NAME, keys: ['billingCodeID'] });
+    }
+  } else {
+    // Regular Time: the work type is the internal billing code, by name.
+    workTypeKey = 'category';
+    const names = (await safely(() => service.getInternalBillingCodeNames(), logger, 'categories')) ?? [];
+    options.workType = names.map((n) => ({ id: n, name: n }));
+    if (a.billingCodeID !== undefined) {
+      warnings.push('billingCodeID does not apply to Regular Time and was ignored; the category is the work type.');
+    }
+    if (a.category) {
+      const canonical = names.find((n) => n.toLowerCase() === String(a.category).trim().toLowerCase());
+      if (!canonical && names.length > 0) {
+        throw new Error(`No category found matching "${a.category}". Available categories: ${names.join(', ')}`);
+      }
+      args.category = canonical ?? a.category;
+      rows.push({ label: 'Category', value: String(args.category), keys: ['category'] });
+    }
+    // roleID is ignored for Regular Time, as on the create path.
+  }
+
+  args.dateWorked = dateWorked;
+  if (a.startDateTime) args.startDateTime = a.startDateTime;
+  if (a.endDateTime) args.endDateTime = a.endDateTime;
+  args.hoursWorked = hoursWorked;
+  args.summaryNotes = a.summaryNotes ?? '';
+  if (a.internalNotes) args.internalNotes = a.internalNotes;
+
+  const errors = blockingProblems('timeEntry', args);
+
+  const parentComplete =
+    !!parent && (!!parent.completedDate || !!parent.completedDateTime || (await statusIsComplete(parent, picklists, logger)));
+  const existing = await safely(
+    () => service.searchTimeEntries({ resourceId: resourceID, dateWorkedAfter: dateWorked, dateWorkedBefore: dateWorked, pageSize: 200 } as any),
+    logger,
+    'existing time entries',
+  );
+  warnings.push(
+    ...timeEntryWarnings({
+      hoursWorked,
+      dateWorked,
+      startDateTime: a.startDateTime,
+      endDateTime: a.endDateTime,
+      resourceID,
+      ticketID: a.ticketID,
+      taskID: a.taskID,
+      parentComplete,
+      existing: existing as Array<Record<string, any>> | undefined,
+      now,
+    }),
+  );
+
+  const card: ConfirmCard = {
+    kind: 'timeEntry',
+    createTool: CREATE_TOOL_FOR_KIND.timeEntry,
+    heading: isRegularTime ? 'Log Regular Time' : 'Log time entry',
+    args,
+    rows,
+    warnings,
+    errors,
+    options,
+    workTypeKey,
+  };
+  return { kind: 'timeEntry', args, warnings, errors, _card: card };
+}
+
+async function statusIsComplete(
+  parent: Record<string, any>,
+  picklists: PicklistCache,
+  logger: Logger,
+): Promise<boolean> {
+  if (parent.status == null) return false;
+  const options = await picklistOptions(picklists, parent.ticketNumber ? 'Tickets' : 'Tasks', 'status', logger);
+  return /^complete/i.test(options.find((o) => String(o.id) === String(parent.status))?.name ?? '');
+}
+
+// ---------------------------------------------------------------------------
+// Plain-text summary for hosts that do not render the card.
+// ---------------------------------------------------------------------------
+
+/**
+ * The model-facing text of a preview: the draft in words, warnings, and the
+ * instruction to ask before creating. The caller wraps it with
+ * markUntrustedContent, because names and titles come from Autotask.
+ */
+export function formatPreviewText(draft: ConfirmDraft): string {
+  const card = draft._card;
+  const lines: string[] = [];
+  lines.push(`PREVIEW ONLY - nothing has been created. ${card.heading}:`);
+  for (const row of card.rows) lines.push(`${row.label}: ${row.value}`);
+
+  const a = draft.args;
+  if (draft.kind === 'ticket') {
+    lines.push(`Title: ${a.title ?? '(none)'}`);
+    lines.push(`Description: ${a.description ?? '(none)'}`);
+    lines.push(`Status: ${labelFor(card.options.status ?? [], a.status) ?? DEFAULT_WORK_TYPE_NAME}`);
+    lines.push(`Priority: ${labelFor(card.options.priority ?? [], a.priority) ?? DEFAULT_WORK_TYPE_NAME}`);
+    lines.push(`Due: ${a.dueDateTime ?? '(not set)'}`);
+  } else {
+    lines.push(`Date worked: ${a.dateWorked}`);
+    lines.push(`Hours: ${a.hoursWorked}`);
+    if (a.startDateTime && a.endDateTime) lines.push(`Start/end: ${a.startDateTime} to ${a.endDateTime}`);
+    lines.push(`Summary notes: ${a.summaryNotes === '' ? '(empty)' : a.summaryNotes}`);
+    if (a.internalNotes) lines.push(`Internal notes: ${a.internalNotes}`);
+  }
+
+  if (draft.errors.length > 0) {
+    lines.push('', 'Autotask would reject this as it stands:');
+    for (const e of draft.errors) lines.push(`- ${e}`);
+  }
+  if (draft.warnings.length > 0) {
+    lines.push('', 'Warnings:');
+    for (const w of draft.warnings) lines.push(`- ${w}`);
+  }
+
+  lines.push('', 'Arguments the create call would send (JSON):', JSON.stringify(draft.args));
+  lines.push(
+    '',
+    `Show this draft to the user and ask them to confirm before calling ${card.createTool}. If a confirmation card is displayed, they confirm on the card, so do not call ${card.createTool} yourself. Do not call it until they say yes.`,
+  );
+  return lines.join('\n');
+}

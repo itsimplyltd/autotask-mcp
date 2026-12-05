@@ -42,6 +42,8 @@
 export const UNTRUSTED_CONTENT_TOOLS: ReadonlySet<string> = new Set([
   'autotask_search_tickets',
   'autotask_get_ticket_details',
+  'autotask_preview_ticket',
+  'autotask_preview_time_entry',
   'autotask_get_ticket_note',
   'autotask_search_ticket_notes',
   'autotask_get_company_note',
