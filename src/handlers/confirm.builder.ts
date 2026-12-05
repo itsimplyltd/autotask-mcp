@@ -42,6 +42,8 @@ export interface ConfirmOption {
 export interface ConfirmRow {
   label: string;
   value: string;
+  /** The payload keys this row displays; the card lists any key no row or input covers. */
+  keys: string[];
 }
 
 /** Mirror of ConfirmCard in ui/confirm-card.ts - keep in sync. */
@@ -170,10 +172,10 @@ export async function buildTicketDraft(
     const company = await safely(() => service.getCompany(payload.companyID), logger, 'company');
     if (company === null) {
       errors.push(`Company ${payload.companyID} was not found.`);
-      rows.push({ label: 'Company', value: `ID ${payload.companyID} (not found)` });
+      rows.push({ label: 'Company', value: `ID ${payload.companyID} (not found)`, keys: ['companyID'] });
     } else {
       const name = (company as any)?.companyName;
-      rows.push({ label: 'Company', value: name ? String(name) : `ID ${payload.companyID}` });
+      rows.push({ label: 'Company', value: name ? String(name) : `ID ${payload.companyID}`, keys: ['companyID'] });
     }
   } else {
     errors.push('A company is required.');
@@ -181,11 +183,11 @@ export async function buildTicketDraft(
 
   if (payload.contactID != null) {
     const contact = await safely(() => service.getContact(payload.contactID), logger, 'contact');
-    rows.push({ label: 'Contact', value: personName(contact) ?? `ID ${payload.contactID}` });
+    rows.push({ label: 'Contact', value: personName(contact) ?? `ID ${payload.contactID}`, keys: ['contactID'] });
   }
 
   if (payload.queueID != null) {
-    rows.push({ label: 'Queue', value: labelFor(queueOptions, payload.queueID) ?? `ID ${payload.queueID}` });
+    rows.push({ label: 'Queue', value: labelFor(queueOptions, payload.queueID) ?? `ID ${payload.queueID}`, keys: ['queueID'] });
   }
 
   if (payload.assignedResourceID != null) {
@@ -193,11 +195,13 @@ export async function buildTicketDraft(
     rows.push({
       label: 'Assigned resource',
       value: personName(resource as any) ?? `ID ${payload.assignedResourceID}`,
+      keys: ['assignedResourceID', 'assignedResourceRoleName'],
     });
     if (payload.assignedResourceRoleID != null) {
       rows.push({
         label: 'Role',
         value: await roleNameFor(service, payload.assignedResourceID, payload.assignedResourceRoleID, logger),
+        keys: ['assignedResourceRoleID'],
       });
     }
   }
@@ -205,7 +209,7 @@ export async function buildTicketDraft(
   for (const [key, label] of TICKET_PICKLIST_ROWS) {
     if (payload[key] == null) continue;
     const options = await picklistOptions(picklists, 'Tickets', key, logger);
-    rows.push({ label, value: labelFor(options, payload[key]) ?? String(payload[key]) });
+    rows.push({ label, value: labelFor(options, payload[key]) ?? String(payload[key]), keys: [key] });
   }
   const plainRows: Array<[string, string]> = [
     ['billingCodeID', 'Work type ID'],
@@ -214,10 +218,24 @@ export async function buildTicketDraft(
     ['projectID', 'Project ID'],
   ];
   for (const [key, label] of plainRows) {
-    if (payload[key] != null) rows.push({ label, value: String(payload[key]) });
+    if (payload[key] != null) rows.push({ label, value: String(payload[key]), keys: [key] });
   }
   if (Array.isArray(payload.ticketAdditionalContacts) && payload.ticketAdditionalContacts.length > 0) {
-    rows.push({ label: 'Additional contacts', value: `${payload.ticketAdditionalContacts.length} contact(s) by ID` });
+    rows.push({
+      label: 'Additional contacts',
+      value: `Contact IDs: ${payload.ticketAdditionalContacts.join(', ')}`,
+      keys: ['ticketAdditionalContacts'],
+    });
+  }
+  if (payload.resolution != null) {
+    rows.push({ label: 'Resolution', value: String(payload.resolution), keys: ['resolution'] });
+  }
+  if (Array.isArray(payload.userDefinedFields) && payload.userDefinedFields.length > 0) {
+    rows.push({
+      label: 'Custom fields',
+      value: payload.userDefinedFields.map((u: any) => `${u?.name} = ${u?.value}`).join('\n'),
+      keys: ['userDefinedFields'],
+    });
   }
 
   const args: Record<string, unknown> = { ...payload };
@@ -397,13 +415,13 @@ export async function buildTimeEntryDraft(
   args.resourceID = resourceID;
 
   const resource = await safely(() => service.getResource(resourceID as number), logger, 'resource');
-  rows.push({ label: 'Resource', value: personName(resource as any) ?? `ID ${resourceID}` });
+  rows.push({ label: 'Resource', value: personName(resource as any) ?? `ID ${resourceID}`, keys: ['resourceID'] });
 
   if (parent) {
     const kind = a.taskID ? 'Task' : 'Ticket';
     const number = parent.ticketNumber ?? parent.taskNumber ?? parent.id;
     const title = parent.title ?? parent.name;
-    rows.push({ label: kind, value: [number, title].filter(Boolean).join(' - ') });
+    rows.push({ label: kind, value: [number, title].filter(Boolean).join(' - '), keys: [a.taskID ? 'taskID' : 'ticketID'] });
 
     // Role: named; else the parent's assigned role when assigned to this same
     // resource; else the resource's own only role. Mirrors the create path.
@@ -418,7 +436,7 @@ export async function buildTimeEntryDraft(
       }
     }
     args.roleID = roleID;
-    rows.push({ label: 'Role', value: await roleNameFor(service, resourceID, roleID, logger) });
+    rows.push({ label: 'Role', value: await roleNameFor(service, resourceID, roleID, logger), keys: ['roleID', 'roleName'] });
 
     // Work type: a BillingCodes id, or Autotask's default when omitted.
     const codes = (await safely(() => service.getWorkTypeBillingCodes(), logger, 'work types')) ?? [];
@@ -430,9 +448,9 @@ export async function buildTimeEntryDraft(
       if (!match && codes.length > 0) {
         warnings.push(`Work type ${a.billingCodeID} is not one of the active work types.`);
       }
-      rows.push({ label: 'Work type', value: match?.name ?? `#${a.billingCodeID}` });
+      rows.push({ label: 'Work type', value: match?.name ?? `#${a.billingCodeID}`, keys: ['billingCodeID'] });
     } else {
-      rows.push({ label: 'Work type', value: DEFAULT_WORK_TYPE_NAME });
+      rows.push({ label: 'Work type', value: DEFAULT_WORK_TYPE_NAME, keys: ['billingCodeID'] });
     }
   } else {
     // Regular Time: the work type is the internal billing code, by name.
@@ -448,7 +466,7 @@ export async function buildTimeEntryDraft(
         throw new Error(`No category found matching "${a.category}". Available categories: ${names.join(', ')}`);
       }
       args.category = canonical ?? a.category;
-      rows.push({ label: 'Category', value: String(args.category) });
+      rows.push({ label: 'Category', value: String(args.category), keys: ['category'] });
     }
     // roleID is ignored for Regular Time, as on the create path.
   }

@@ -15,8 +15,10 @@
  */
 import { App } from "@modelcontextprotocol/ext-apps";
 import {
+  CREATE_TOOL_FOR_KIND,
   blockingProblems,
   buildConfirmPayload,
+  otherFieldRows,
   parseCreateOutcome,
   type ConfirmKind,
   type TicketEdits,
@@ -48,7 +50,7 @@ interface ConfirmCard {
   createTool: string;
   heading: string;
   args: Record<string, unknown>;
-  rows: Array<{ label: string; value: string }>;
+  rows: Array<{ label: string; value: string; keys: string[] }>;
   warnings: string[];
   errors: string[];
   options: { status?: ConfirmOption[]; priority?: ConfirmOption[]; workType?: ConfirmOption[] };
@@ -133,6 +135,15 @@ function chosen(select: HTMLSelectElement, options: ConfirmOption[]): ConfirmOpt
 }
 
 function render(card: ConfirmCard): void {
+  // The tool to call comes from the kind, never from the data, so a draft can
+  // never name a different tool.
+  const createTool = CREATE_TOOL_FOR_KIND[card.kind];
+  if (!createTool) {
+    document
+      .getElementById("root")!
+      .replaceChildren(el("div", "msg msg--error", `Cannot confirm: unknown draft kind "${String(card.kind)}".`));
+    return;
+  }
   let phase: Phase = "editing";
 
   const brandRow = el("div", "brandrow");
@@ -152,6 +163,22 @@ function render(card: ConfirmCard): void {
   for (const r of card.rows) {
     rows.append(el("div", "", el("span", "label", r.label), el("div", "value", r.value)));
   }
+  // Every field Confirm will send is shown: inputs, rows, or - for anything
+  // else - read-only under "Other fields".
+  const others = otherFieldRows(
+    card.kind,
+    buildConfirmPayload(card.kind, card.args),
+    card.rows.flatMap((r) => r.keys ?? []),
+  );
+  const otherSection =
+    others.length > 0
+      ? el(
+          "div",
+          "",
+          el("span", "label", "Other fields (sent as shown)"),
+          el("div", "rows", ...others.map((o) => el("div", "", el("span", "label", o.label), el("div", "value", o.value)))),
+        )
+      : null;
   const hint = el(
     "p",
     "hint",
@@ -261,7 +288,7 @@ function render(card: ConfirmCard): void {
     confirm.textContent = "Creating…";
     status.replaceChildren();
     try {
-      const result = await app.callServerTool({ name: card.createTool, arguments: payload });
+      const result = await app.callServerTool({ name: createTool, arguments: payload });
       const outcome = parseCreateOutcome(result as Parameters<typeof parseCreateOutcome>[0]);
       if (!outcome.ok) throw new Error(outcome.error);
       phase = "done";
@@ -298,6 +325,7 @@ function render(card: ConfirmCard): void {
     el("h1", "", card.heading),
     messages,
     rows,
+    otherSection,
     hint,
     ...controls,
     status,

@@ -26,7 +26,10 @@ import {
 import {
   TICKET_ARG_KEYS,
   TIME_ENTRY_ARG_KEYS,
+  EDITABLE_KEYS,
   blockingProblems,
+  buildConfirmPayload,
+  otherFieldRows,
   buildTicketConfirmPayload,
   buildTimeEntryConfirmPayload,
   hoursBetween,
@@ -188,7 +191,7 @@ describe('autotask_preview_ticket through the tool handler', () => {
     expect(result.isError).toBeFalsy();
     const data = (result.structuredContent as any).data;
     expect(data.args.assignedResourceRoleID).toBe(7);
-    expect(data._card.rows).toEqual(expect.arrayContaining([{ label: 'Role', value: 'Help Desk' }]));
+    expect(data._card.rows).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Role', value: 'Help Desk' })]));
   });
 
   it('writes nothing: no create, update or delete call is made', async () => {
@@ -292,7 +295,7 @@ describe('autotask_preview_time_entry draft', () => {
         { id: 101, name: 'Remote Support' },
         { id: 102, name: 'Onsite Support' },
       ]);
-      expect(draft._card.rows).toEqual(expect.arrayContaining([{ label: 'Work type', value: 'Autotask default' }]));
+      expect(draft._card.rows).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Work type', value: 'Autotask default' })]));
       expect(draft.args).not.toHaveProperty('billingCodeID');
     });
 
@@ -606,5 +609,69 @@ describe('registration and the ui:// resource', () => {
       _card: { kind: 'ticket', createTool: 'autotask_create_ticket', heading: 'Create ticket', args: { title: 'T' }, rows: [], warnings: ['w'], errors: [], options: {} },
     });
     expect(text.split('\n').pop()).toMatch(/ask them to confirm before calling autotask_create_ticket/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('the card shows every field Confirm will send', () => {
+  const covered = (kind: 'ticket' | 'timeEntry', draft: any) => {
+    const payload = buildConfirmPayload(kind, draft.args);
+    const rowKeys = draft._card.rows.flatMap((r: any) => r.keys);
+    const others = otherFieldRows(kind, payload, rowKeys).map((o) => o.label);
+    return { payload, shown: new Set<string>([...EDITABLE_KEYS[kind], ...rowKeys, ...others]), others };
+  };
+
+  it('ticket: every key the create tool accepts has an input, a row or an Other-fields entry', async () => {
+    const { service } = fakeService();
+    const all: Record<string, unknown> = {
+      companyID: 900, title: 'T', description: 'D', status: 1, priority: 2, assignedResourceID: 12,
+      assignedResourceRoleID: 7, assignedResourceRoleName: 'Help Desk', contactID: 55, queueID: 30,
+      dueDateTime: '2026-12-10T17:00:00Z', ticketCategory: 3, ticketType: 4, issueType: 5, subIssueType: 6,
+      source: 7, billingCodeID: 101, serviceLevelAgreementID: 8, estimatedHours: 2, projectID: 9,
+      ticketAdditionalContacts: [1, 2], resolution: 'Rebooted the printer', userDefinedFields: [{ name: 'Site', value: 'North' }],
+    };
+    expect([...TICKET_ARG_KEYS].sort()).toEqual(Object.keys(all).sort());
+    const draft = await buildTicketDraft({ ...all }, deps(service));
+    const { payload, shown } = covered('ticket', draft);
+    for (const key of Object.keys(payload)) expect(shown.has(key)).toBe(true);
+  });
+
+  it('ticket: resolution and custom fields get their own rows, with the full text', async () => {
+    const { service } = fakeService();
+    const draft = await buildTicketDraft(
+      { ...TICKET_ARGS, resolution: 'Line one\nLine two', userDefinedFields: [{ name: 'Site', value: 'North' }, { name: 'Tier', value: '2' }] },
+      deps(service),
+    );
+    const rows = Object.fromEntries(draft._card.rows.map((r) => [r.label, r.value]));
+    expect(rows.Resolution).toBe('Line one\nLine two');
+    expect(rows['Custom fields']).toBe('Site = North\nTier = 2');
+    expect(covered('ticket', draft).others).toEqual([]);
+  });
+
+  it('time entry: every key a Confirm may send has an input, a row or an Other-fields entry', async () => {
+    const { service } = fakeService();
+    const draft = await buildTimeEntryDraft(
+      { ticketID: 5001, resourceID: 12, roleName: 'Help Desk', billingCodeID: 102, dateWorked: '2026-12-04', startDateTime: '2026-12-04T09:00:00Z', endDateTime: '2026-12-04T10:00:00Z', hoursWorked: 1, summaryNotes: 's', internalNotes: 'i' },
+      deps(service),
+    );
+    const { payload, shown } = covered('timeEntry', draft);
+    for (const key of Object.keys(payload)) expect(shown.has(key)).toBe(true);
+    const regular = await buildTimeEntryDraft(
+      { resourceID: 12, category: 'Training', dateWorked: '2026-12-04', hoursWorked: 1, summaryNotes: '' },
+      deps(service),
+    );
+    const r = covered('timeEntry', regular);
+    for (const key of Object.keys(r.payload)) expect(r.shown.has(key)).toBe(true);
+    for (const key of TIME_ENTRY_ARG_KEYS) expect(shown.has(key) || r.shown.has(key) || ['taskID'].includes(key)).toBe(true);
+  });
+
+  it('a key with no dedicated row is listed read-only under Other fields', () => {
+    const rows = otherFieldRows('ticket', { title: 'T', brandNewField: { a: 1 }, resolution: 'x' }, []);
+    expect(rows).toEqual([
+      { label: 'brandNewField', value: '{"a":1}' },
+      { label: 'resolution', value: 'x' },
+    ]);
+    expect(otherFieldRows('ticket', { resolution: 'x' }, ['resolution'])).toEqual([]);
   });
 });

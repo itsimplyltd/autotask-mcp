@@ -269,3 +269,40 @@ export function parseCreateOutcome(result: {
   }
   return { ok: true, id };
 }
+
+/** Payload keys the card shows as editable inputs, per kind. */
+export const EDITABLE_KEYS: Record<ConfirmKind, readonly string[]> = {
+  ticket: ['title', 'description', 'priority', 'status', 'dueDateTime'],
+  timeEntry: [
+    'dateWorked', 'hoursWorked', 'startDateTime', 'endDateTime',
+    'summaryNotes', 'internalNotes', 'billingCodeID', 'category',
+  ],
+};
+
+export interface OtherFieldRow {
+  label: string;
+  value: string;
+}
+
+function displayValue(v: unknown): string {
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  return JSON.stringify(v);
+}
+
+/**
+ * The card shows EVERY field Confirm will send. A key is shown if it has an
+ * editable input, or a row (rowKeys: the payload keys the server's rows
+ * display). Anything else is returned here, to be listed read-only under
+ * "Other fields", so a field can never be sent unseen.
+ */
+export function otherFieldRows(
+  kind: ConfirmKind,
+  payload: Record<string, unknown>,
+  rowKeys: Iterable<string>,
+): OtherFieldRow[] {
+  const covered = new Set<string>([...EDITABLE_KEYS[kind], ...rowKeys]);
+  return Object.keys(payload)
+    .filter((k) => !covered.has(k))
+    .map((k) => ({ label: k, value: displayValue(payload[k]) }));
+}
