@@ -14,6 +14,8 @@
  * carry untrusted PSA text, which only ever lands in text nodes.
  */
 import { App } from "@modelcontextprotocol/ext-apps";
+import { ticketUrl } from "../src/ui-shared/autotask-link";
+import { openLinkButton } from "./link-button";
 import {
   CREATE_TOOL_FOR_KIND,
   blockingProblems,
@@ -55,6 +57,7 @@ interface ConfirmCard {
   errors: string[];
   options: { status?: ConfirmOption[]; priority?: ConfirmOption[]; workType?: ConfirmOption[] };
   workTypeKey?: "billingCodeID" | "category";
+  webBase?: string;
 }
 
 const brand: Brand = window.__BRAND__ ?? {};
@@ -297,6 +300,10 @@ function render(card: ConfirmCard): void {
       messages.replaceChildren();
       root.classList.add("card--done");
       status.replaceChildren(el("div", "msg msg--ok", await describeResult(card.kind, outcome.id as number, payload)));
+      // A new ticket links to itself; a time entry links to its ticket (none when it is on a task).
+      const linkedId = card.kind === "ticket" ? outcome.id : payload.ticketID;
+      const url = ticketUrl(card.webBase, linkedId);
+      if (url) status.append(openLinkButton(app, "Open ticket", url));
     } catch (error) {
       phase = "editing";
       confirm.textContent = "Confirm";

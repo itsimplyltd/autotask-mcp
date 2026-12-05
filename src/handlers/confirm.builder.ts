@@ -11,6 +11,7 @@
 
 import { AutotaskService } from '../services/autotask.service.js';
 import { PicklistCache } from '../services/picklist.cache.js';
+import { resolveWebBase } from './card.builder.js';
 import { Logger } from '../utils/logger.js';
 import {
   ConfirmKind,
@@ -65,6 +66,8 @@ export interface ConfirmCard {
   };
   /** Which create argument the work-type dropdown sets. */
   workTypeKey?: 'billingCodeID' | 'category';
+  /** Autotask web UI base (https://wwN.autotask.net) for the post-create "Open ticket" link. Absent = no link. */
+  webBase?: string;
 }
 
 export interface ConfirmDraft {
@@ -252,6 +255,8 @@ export async function buildTicketDraft(
       priority: [{ id: null, name: DEFAULT_WORK_TYPE_NAME }, ...priorityOptions],
     },
   };
+  const webBase = await resolveWebBase(service);
+  if (webBase) card.webBase = webBase;
   return { kind: 'ticket', args, warnings, errors, _card: card };
 }
 
@@ -513,6 +518,8 @@ export async function buildTimeEntryDraft(
     options,
     workTypeKey,
   };
+  const webBase = await resolveWebBase(service);
+  if (webBase) card.webBase = webBase;
   return { kind: 'timeEntry', args, warnings, errors, _card: card };
 }
 

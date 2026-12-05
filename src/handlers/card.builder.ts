@@ -11,6 +11,15 @@ import { Logger } from '../utils/logger.js';
 import { UNKNOWN_RESOURCE_NAME } from '../utils/mapping.service.js';
 import { vendorStatus } from '../utils/vendor-error.js';
 
+/** Best-effort web base from the service; tolerates services without the method (test doubles). */
+export async function resolveWebBase(service: AutotaskService): Promise<string | undefined> {
+  try {
+    return typeof service?.getWebBase === 'function' ? await service.getWebBase() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const TICKET_CARD_RESOURCE_URI = 'ui://autotask/ticket-card.html';
 
 /** MCP Apps resource MIME (RESOURCE_MIME_TYPE in @modelcontextprotocol/ext-apps). */
@@ -84,6 +93,8 @@ export interface TicketCard {
   estimatedHours?: number;
   notes: Array<{ title?: string; description: string }>;
   noteDefaults?: { noteType: number; publish: number };
+  /** Autotask web UI base (https://wwN.autotask.net); the card composes the ticket link from it. Absent = no link. */
+  webBase?: string;
 }
 
 const CARD_NOTE_LIMIT = 5;
@@ -142,6 +153,9 @@ export async function buildTicketCard(
 
   const noteDefaults = await resolveNoteDefaults(picklists, logger);
   if (noteDefaults) card.noteDefaults = noteDefaults;
+
+  const webBase = await resolveWebBase(service);
+  if (webBase) card.webBase = webBase;
 
   return card;
 }
