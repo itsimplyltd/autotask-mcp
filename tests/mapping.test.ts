@@ -126,12 +126,15 @@ describe('MappingService', () => {
       expect(name).toBe('Bob Jones');
     });
 
-    it('should return null when resource endpoint is unavailable', async () => {
+    it('should still try a direct lookup when the resource cache is empty', async () => {
       mockService.searchResources.mockResolvedValueOnce([]);
+      mockService.getResource.mockResolvedValueOnce(
+        { id: 99, firstName: 'John', lastName: 'Doe' } as any
+      );
       const instance = await MappingService.create(mockService, mockLogger);
-      // Empty cache means endpoint is unavailable - should return null without direct lookup
+      // An empty cache means the list failed or is unavailable, not that the id is unknown.
       const name = await instance.getResourceName(99);
-      expect(name).toBeNull();
+      expect(name).toBe('John Doe');
     });
   });
 
