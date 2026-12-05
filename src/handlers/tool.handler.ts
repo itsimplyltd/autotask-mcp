@@ -190,6 +190,12 @@ const META_TOOL_NAMES = new Set([
   'autotask_router'
 ]);
 
+/** True when a tool links an MCP Apps (SEP-1865) ui:// card in its _meta. */
+export function hasUiResource(tool: { _meta?: Record<string, unknown> }): boolean {
+  const uri = tool._meta?.['ui/resourceUri'];
+  return typeof uri === 'string' && uri.startsWith('ui://');
+}
+
 const SEARCH_NAME_WEIGHT = 5;
 const SEARCH_DESCRIPTION_WEIGHT = 1;
 const SEARCH_DEFAULT_LIMIT = 10;
@@ -1043,10 +1049,14 @@ export class AutotaskToolHandler {
    */
   async listTools(): Promise<McpTool[]> {
     if (this.lazyLoading) {
-      // In lazy loading mode, only expose the 3 meta-tools
-      const metaTools = TOOL_DEFINITIONS.filter(t => META_TOOL_NAMES.has(t.name));
-      this.logger.debug(`Lazy loading mode: exposing ${metaTools.length} meta-tools (${TOOL_DEFINITIONS.length} total available)`);
-      return metaTools;
+      // In lazy loading mode, expose the meta-tools plus every tool that links an
+      // MCP Apps card. A host renders a card only for the tool the model actually
+      // called, by reading that tool's _meta from tools/list; a card tool reached
+      // through autotask_execute_tool never renders. So card tools are listed
+      // directly (they stay reachable through the meta-tools as well).
+      const listed = TOOL_DEFINITIONS.filter(t => META_TOOL_NAMES.has(t.name) || hasUiResource(t));
+      this.logger.debug(`Lazy loading mode: exposing ${listed.length} tools (meta-tools + card tools; ${TOOL_DEFINITIONS.length} total available)`);
+      return listed;
     }
     this.logger.debug(`Listed ${TOOL_DEFINITIONS.length} available tools`);
     return TOOL_DEFINITIONS;
