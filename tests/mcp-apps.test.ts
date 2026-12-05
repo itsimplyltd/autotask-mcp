@@ -250,7 +250,7 @@ describe('MCP Apps ticket card', () => {
       const result = await handler.callTool('autotask_get_ticket_details', { ticketID: 48217 });
 
       expect(result.isError).toBeFalsy();
-      expect(result.content).toHaveLength(1);
+      expect(result.content).toHaveLength(2); // [0] the ticket, [1] the display note
       expect(result.content[0].type).toBe('text');
       // IT Simply fork: content carries the whole result, wrapped as untrusted,
       // so clients that ignore structuredContent still see the description.
