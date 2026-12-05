@@ -18,6 +18,7 @@
  * card can render in any operator's brand.
  */
 import { App } from "@modelcontextprotocol/ext-apps";
+import { formatCardDate } from "../src/ui-shared/format-date";
 
 interface Brand {
   name?: string;
@@ -42,6 +43,7 @@ interface TicketCard {
   priority?: string;
   company?: string;
   assignedTo?: string;
+  assigned?: boolean;
   queue?: string;
   createDate?: string;
   dueDateTime?: string;
@@ -81,16 +83,7 @@ function el(
   return node;
 }
 
-function fmtDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
+const fmtDate = (iso: string): string => formatCardDate(iso);
 
 function field(label: string, value: string | undefined, withDot = false): HTMLElement | null {
   if (!value) return null;
@@ -182,7 +175,7 @@ function render(t: TicketCard): void {
       "div",
       "grid",
       field("Company", t.company),
-      field("Assigned", t.assignedTo ?? "Unassigned"),
+      field("Assigned", t.assignedTo ?? (t.assigned ? "Unknown" : "Unassigned")),
       field("Queue", t.queue, true),
       field("Created", t.createDate && fmtDate(t.createDate)),
       field("Due", t.dueDateTime && fmtDate(t.dueDateTime)),

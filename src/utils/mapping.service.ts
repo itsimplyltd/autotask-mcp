@@ -62,6 +62,8 @@ const tenantCacheStore = new Map<string, MappingCache>();
  * entries are evicted past this cap. Staleness is bounded separately by the
  * per-entry TTL (cacheExpiryMs, checked against lastUpdated).
  */
+/** Placeholder name when a resource id cannot be resolved. */
+export const UNKNOWN_RESOURCE_NAME = 'Unknown Resource';
 export const TENANT_CACHE_MAX_ENTRIES = 50;
 
 /**
@@ -334,12 +336,8 @@ export class MappingService {
         return cachedName;
       }
       
-      // Check if we have any resources in cache - if not, the endpoint likely isn't available
-      if (this.cache.resources.size === 0) {
-        this.logger.debug(`Resource ${resourceId} not found - Resources endpoint not available in this Autotask instance`);
-        return null; // Gracefully return null instead of attempting individual lookup
-      }
-      
+      // An empty cache means the resource list failed or timed out, not that
+      // the id is unknown: still try the direct get (memoised, concurrency-limited).
       // Fallback to direct API lookup (if cache just doesn't have this specific resource)
       return await this.directResourceLookup(resourceId);
     } catch (error) {
@@ -401,7 +399,7 @@ export class MappingService {
         } catch (directError) {
           this.logger.debug(`Direct resource lookup failed for ${resourceId}:`, directError);
         }
-        return 'Unknown Resource';
+        return UNKNOWN_RESOURCE_NAME;
       });
       this.directResourceLookups.set(resourceId, pending);
     }

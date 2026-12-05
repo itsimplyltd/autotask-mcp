@@ -8,6 +8,7 @@
 import { AutotaskService } from '../services/autotask.service.js';
 import { PicklistCache } from '../services/picklist.cache.js';
 import { Logger } from '../utils/logger.js';
+import { UNKNOWN_RESOURCE_NAME } from '../utils/mapping.service.js';
 import { vendorStatus } from '../utils/vendor-error.js';
 
 export const TICKET_CARD_RESOURCE_URI = 'ui://autotask/ticket-card.html';
@@ -75,6 +76,8 @@ export interface TicketCard {
   priority?: string;
   company?: string;
   assignedTo?: string;
+  /** True when the ticket has an assignee (assignedTo may still be unresolved). */
+  assigned?: boolean;
   queue?: string;
   createDate?: string;
   dueDateTime?: string;
@@ -109,7 +112,17 @@ export async function buildTicketCard(
     notes: [],
   };
   if (typeof ticket.company === 'string') card.company = ticket.company;
-  if (typeof ticket.assignedTo === 'string') card.assignedTo = ticket.assignedTo;
+  // Unassigned (no resource id) is not the same as an assignee whose name we
+  // couldn't resolve: `assigned` lets the card say "Unknown" for the latter.
+  card.assigned = typeof ticket.assignedResourceID === 'number' && ticket.assignedResourceID > 0;
+  if (
+    typeof ticket.assignedTo === 'string' &&
+    ticket.assignedTo.trim() !== '' &&
+    ticket.assignedTo !== UNKNOWN_RESOURCE_NAME
+  ) {
+    card.assignedTo = ticket.assignedTo;
+    card.assigned = true;
+  }
   if (ticket.createDate) card.createDate = String(ticket.createDate);
   if (ticket.dueDateTime) card.dueDateTime = String(ticket.dueDateTime);
   if (typeof ticket.estimatedHours === 'number') card.estimatedHours = ticket.estimatedHours;
