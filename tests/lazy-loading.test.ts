@@ -7,7 +7,7 @@ jest.mock('autotask-node', () => ({
 }));
 
 import { TOOL_DEFINITIONS, TOOL_CATEGORIES } from '../src/handlers/tool.definitions';
-import { AutotaskToolHandler } from '../src/handlers/tool.handler';
+import { AutotaskToolHandler, hasUiResource } from '../src/handlers/tool.handler';
 import { AutotaskService } from '../src/services/autotask.service';
 import { Logger } from '../src/utils/logger';
 import type { McpServerConfig } from '../src/types/mcp';
@@ -104,16 +104,33 @@ describe('Lazy Loading - Tool Handler', () => {
     expect(tools.length).toBe(TOOL_DEFINITIONS.length);
   });
 
-  test('should return only meta-tools when lazy loading is enabled', async () => {
+  test('lazy loading lists the meta-tools plus the card tools, and nothing else', async () => {
     const service = new AutotaskService(mockConfig, mockLogger);
     const handler = new AutotaskToolHandler(service, mockLogger, true);
     const tools = await handler.listTools();
-    expect(tools.length).toBe(4);
-    const names = tools.map(t => t.name);
-    expect(names).toContain('autotask_list_categories');
-    expect(names).toContain('autotask_list_category_tools');
-    expect(names).toContain('autotask_execute_tool');
-    expect(names).toContain('autotask_router');
+    const names = tools.map(t => t.name).sort();
+    expect(names).toEqual([
+      'autotask_create_ticket_note',
+      'autotask_execute_tool',
+      'autotask_get_ticket_details',
+      'autotask_list_categories',
+      'autotask_list_category_tools',
+      'autotask_preview_ticket',
+      'autotask_preview_time_entry',
+      'autotask_router',
+    ]);
+    // Every listed non-meta tool carries a ui:// card, so a host can render it.
+    for (const t of tools) {
+      if (['autotask_list_categories', 'autotask_list_category_tools', 'autotask_execute_tool', 'autotask_router'].includes(t.name)) continue;
+      expect(hasUiResource(t)).toBe(true);
+    }
+  });
+
+  test('hasUiResource only accepts a ui:// resourceUri', () => {
+    expect(hasUiResource({ _meta: { 'ui/resourceUri': 'ui://autotask/confirm-card.html' } })).toBe(true);
+    expect(hasUiResource({ _meta: { 'ui/resourceUri': 'https://example.test/x' } })).toBe(false);
+    expect(hasUiResource({ _meta: {} })).toBe(false);
+    expect(hasUiResource({})).toBe(false);
   });
 
   test('autotask_list_categories should return all categories', async () => {
