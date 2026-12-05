@@ -190,6 +190,22 @@ const META_TOOL_NAMES = new Set([
   'autotask_router'
 ]);
 
+/**
+ * Tools a card calls (app.callServerTool) that have no card of their own: the
+ * confirm card's create tools. Hosts only route a card's call to a tool they
+ * saw in tools/list (Copilot answers "Unknown tool" otherwise), so lazy mode
+ * lists these too, marked app-only so a host that honours visibility keeps
+ * them out of the model's tool list. Keep in sync with CREATE_TOOL_FOR_KIND.
+ */
+const CARD_CALLED_TOOLS = new Set(['autotask_create_ticket', 'autotask_create_time_entry']);
+
+/** A copy of a tool definition marked callable by the card only (MCP Apps `visibility: ["app"]`). */
+function asAppOnly(tool: McpTool): McpTool {
+  const meta = (tool._meta ?? {}) as Record<string, unknown>;
+  const ui = (meta.ui && typeof meta.ui === 'object' ? meta.ui : {}) as Record<string, unknown>;
+  return { ...tool, _meta: { ...meta, ui: { ...ui, visibility: ['app'] } } } as McpTool;
+}
+
 /** True when a tool links an MCP Apps (SEP-1865) ui:// card in its _meta. */
 export function hasUiResource(tool: { _meta?: Record<string, unknown> }): boolean {
   const uri = tool._meta?.['ui/resourceUri'];
@@ -1054,7 +1070,11 @@ export class AutotaskToolHandler {
       // called, by reading that tool's _meta from tools/list; a card tool reached
       // through autotask_execute_tool never renders. So card tools are listed
       // directly (they stay reachable through the meta-tools as well).
-      const listed = TOOL_DEFINITIONS.filter(t => META_TOOL_NAMES.has(t.name) || hasUiResource(t));
+      // Tools a card calls but that have no card of their own are listed
+      // app-only, so the card's call reaches them (see CARD_CALLED_TOOLS).
+      const listed = TOOL_DEFINITIONS.filter(
+        t => META_TOOL_NAMES.has(t.name) || hasUiResource(t) || CARD_CALLED_TOOLS.has(t.name)
+      ).map(t => (CARD_CALLED_TOOLS.has(t.name) ? asAppOnly(t) : t));
       this.logger.debug(`Lazy loading mode: exposing ${listed.length} tools (meta-tools + card tools; ${TOOL_DEFINITIONS.length} total available)`);
       return listed;
     }
