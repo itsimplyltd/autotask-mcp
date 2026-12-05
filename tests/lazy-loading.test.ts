@@ -110,7 +110,9 @@ describe('Lazy Loading - Tool Handler', () => {
     const tools = await handler.listTools();
     const names = tools.map(t => t.name).sort();
     expect(names).toEqual([
+      'autotask_create_ticket',
       'autotask_create_ticket_note',
+      'autotask_create_time_entry',
       'autotask_execute_tool',
       'autotask_get_ticket_details',
       'autotask_list_categories',
@@ -119,10 +121,35 @@ describe('Lazy Loading - Tool Handler', () => {
       'autotask_preview_time_entry',
       'autotask_router',
     ]);
-    // Every listed non-meta tool carries a ui:// card, so a host can render it.
+    const appOnly = ['autotask_create_ticket', 'autotask_create_time_entry'];
+    const meta = ['autotask_list_categories', 'autotask_list_category_tools', 'autotask_execute_tool', 'autotask_router'];
     for (const t of tools) {
-      if (['autotask_list_categories', 'autotask_list_category_tools', 'autotask_execute_tool', 'autotask_router'].includes(t.name)) continue;
+      const visibility = (t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
+      if (appOnly.includes(t.name)) {
+        // The confirm card calls these; listed app-only so the host routes the call.
+        expect(visibility).toEqual(['app']);
+        continue;
+      }
+      expect(visibility).toBeUndefined();
+      if (meta.includes(t.name)) continue;
+      // Every other listed tool carries a ui:// card, so a host can render it.
       expect(hasUiResource(t)).toBe(true);
+    }
+  });
+
+  test('lazy listing does not mutate the shared tool definitions', async () => {
+    const service = new AutotaskService(mockConfig, mockLogger);
+    await new AutotaskToolHandler(service, mockLogger, true).listTools();
+    const def = TOOL_DEFINITIONS.find(t => t.name === 'autotask_create_ticket') as { _meta?: { ui?: unknown } };
+    expect(def._meta?.ui).toBeUndefined();
+  });
+
+  test('every tool a card calls is reachable in lazy mode', async () => {
+    const { CREATE_TOOL_FOR_KIND } = await import('../src/handlers/confirm-payload');
+    const service = new AutotaskService(mockConfig, mockLogger);
+    const names = (await new AutotaskToolHandler(service, mockLogger, true).listTools()).map(t => t.name);
+    for (const tool of [...Object.values(CREATE_TOOL_FOR_KIND), 'autotask_get_ticket_details', 'autotask_create_ticket_note']) {
+      expect(names).toContain(tool);
     }
   });
 
