@@ -6,7 +6,6 @@ FROM node:26.12.1-alpine@sha256:40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64
 ARG VERSION="unknown"
 ARG COMMIT_SHA="unknown"
 ARG BUILD_DATE="unknown"
-ARG GITHUB_TOKEN
 
 # node:22-alpine ships with npm 10.x — no need to install globally
 # Set working directory
@@ -16,11 +15,7 @@ WORKDIR /app
 COPY package*.json ./
 
 # Install dependencies (--ignore-scripts prevents 'prepare' from running before source is copied)
-# GitHub Packages auth for @wyre-ai scope (autotask-node is consumed via the registry)
-RUN echo "@wyre-ai:registry=https://npm.pkg.github.com" > .npmrc && \
-    echo "@wyre-technology:registry=https://npm.pkg.github.com" >> .npmrc && \
-    echo "//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}" >> .npmrc && \
-    npm ci --ignore-scripts && npm audit signatures && rm -f .npmrc
+RUN npm ci --ignore-scripts && npm audit signatures
 
 # Copy source code
 COPY . .

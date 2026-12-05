@@ -9,11 +9,6 @@
 #   docker/setup-buildx-action    v4.4.1  f87e5991a6d7451dcb8d9637bfbc97413f497069
 #   docker/build-push-action      v7.4.0  c3c9e263c25d99ce0380d002d59b67737d91b0dc
 #
-# @wyre-* dependencies live on WYRE-AI's GitHub Packages registry, which needs
-# a token even to read. secrets.WYRE_PACKAGES_TOKEN is a classic PAT with
-# read:packages only: this repo's GITHUB_TOKEN cannot read another org's
-# packages (see MCP-Gateway supply-chain-weekly.yml). The token is given only
-# to the registry steps, never to build or test, and is never written to disk.
 
 name: ITSL gate
 
@@ -43,22 +38,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
-      - name: Configure npm for GitHub Packages
-        run: |
-          printf '%s\n' '@wyre-ai:registry=https://npm.pkg.github.com' '@wyre-technology:registry=https://npm.pkg.github.com' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$RUNNER_TEMP/wyre.npmrc"
-          echo "NPM_CONFIG_USERCONFIG=$RUNNER_TEMP/wyre.npmrc" >> "$GITHUB_ENV"
       - name: npm ci
         run: npm ci --ignore-scripts
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.WYRE_PACKAGES_TOKEN }}
       - name: npm audit signatures
         run: npm audit signatures
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.WYRE_PACKAGES_TOKEN }}
       - name: npm audit (runtime, high+)
         run: npm audit --omit=dev --audit-level=high
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.WYRE_PACKAGES_TOKEN }}
       - name: Build
         run: npm run build
       - name: Lint
@@ -99,7 +84,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,14 +97,6 @@ jobs:
           load: true
           provenance: false
           tags: itsl-docker-build:pr
-          # The Dockerfile reads ARG GITHUB_TOKEN to write its own .npmrc, so a build-arg is the
-          # only way in. Actions masks the value in logs, and the image is never pushed or exported
-          # (load: true keeps it in the runner local daemon), so the token cannot leave this job.
-          # WYRE_PACKAGES_TOKEN is the org secret the checks job uses; the GITHUB_TOKEN fallback is for
-          # Dependabot and fork PRs, which get no org secrets (the upstream release workflow also
-          # uses GITHUB_TOKEN here).
-          build-args: |
-            GITHUB_TOKEN=${{ secrets.WYRE_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
       - name: Smoke test (container stays up and /health answers)
         run: |
           set -euo pipefail
