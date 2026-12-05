@@ -7,9 +7,11 @@ module.exports = {
     '**/?(*.)+(spec|test).ts'
   ],
   transformIgnorePatterns: [
-    'node_modules/(?!(autotask-node|@exodus/bytes)/)'
+    'node_modules/(?!(@exodus/bytes)/)'
   ],
   moduleNameMapper: {
+    // autotask-node is no longer installed; leftover test mocks resolve to a stub.
+    '^autotask-node$': '<rootDir>/tests/stubs/autotask-node.js',
     '^(\\.{1,2}/.*)\\.js$': '$1'
   },
   collectCoverageFrom: [
