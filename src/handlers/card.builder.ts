@@ -35,6 +35,35 @@ export const TICKET_CARD_META = {
   ui: { resourceUri: TICKET_CARD_RESOURCE_URI },
 } as const;
 
+/**
+ * Hosts that render MCP Apps cards show the card, but the model sees the same
+ * data and tends to restate every field as a table underneath it. These notes
+ * are appended as a second text item (the cards read the first) to say so.
+ * The server cannot tell whether the host renders cards, so the wording is
+ * conditional.
+ */
+export const TICKET_CARD_MODEL_NOTE =
+  'Display note: in clients that support MCP Apps cards, this result is also shown to the user as an interactive card with the fields above. If the card is shown, do not restate its fields or put them in a table. Reply with a short summary of what needs attention and anything the card does not make obvious. If the user asks for the details, give them.';
+
+export const CONFIRM_CARD_MODEL_NOTE =
+  'Display note: in clients that support MCP Apps cards, this preview is also shown to the user as a confirmation card where they can edit the fields and press Confirm. If the card is shown, do not restate its fields or put them in a table, and do not create the record yourself unless the user asks you to. Reply briefly with anything that needs their attention (warnings or errors above). If the user asks for the details, give them.';
+
+/**
+ * Appends the matching display note as a second content item when the result
+ * carries a `_card` (structuredContent.data._card). Never alters content[0];
+ * results without a card are returned untouched. A confirm card is told apart
+ * by its `createTool` field.
+ */
+export function withCardModelNote<
+  T extends { content: Array<{ type: 'text'; text: string }>; structuredContent?: Record<string, unknown> },
+>(result: T): T {
+  const data = result.structuredContent?.data as { _card?: { createTool?: unknown } } | undefined;
+  const card = data?._card;
+  if (!card || typeof card !== 'object') return result;
+  const text = card.createTool ? CONFIRM_CARD_MODEL_NOTE : TICKET_CARD_MODEL_NOTE;
+  return { ...result, content: [...result.content, { type: 'text', text }] };
+}
+
 /** Mirror of Brand in ui/ticket-card.ts — keep in sync. */
 export interface CardBrand {
   name?: string;
