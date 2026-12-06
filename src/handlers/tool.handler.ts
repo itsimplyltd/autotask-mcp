@@ -11,6 +11,7 @@ import { MappingService } from '../utils/mapping.service.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
 import { TOOL_DEFINITIONS, TOOL_CATEGORIES } from './tool.definitions.js';
 import { buildCardMeta, buildTicketCard, fetchRecentTicketNotes, withCardModelNote, type RecentTicketNotes, type TicketCard } from './card.builder.js';
+import { assertEntityValid } from './entity-validation.js';
 import { buildTicketDraft, buildTimeEntryDraft, formatPreviewText, type ConfirmDraft } from './confirm.builder.js';
 import { vendorStatus } from '../utils/vendor-error.js';
 import { buildTicketSearchParams } from './intent-router.js';
@@ -257,7 +258,8 @@ export class AutotaskToolHandler {
     this.enhanceConcurrency = resolveEnhanceConcurrency(process.env.AUTOTASK_ENHANCE_CONCURRENCY);
     this.picklistCache = new PicklistCache(
       logger,
-      (entityType, opts) => this.autotaskService.getFieldInfo(entityType, opts)
+      (entityType, opts) => this.autotaskService.getFieldInfo(entityType, opts),
+      (entityType) => this.autotaskService.getUdfDefinitions(entityType)
     );
   }
 
@@ -1222,8 +1224,10 @@ export class AutotaskToolHandler {
         return { result: r, message: 'Ticket details retrieved successfully' };
       }],
       ['autotask_create_ticket', async (a) => {
-        const payload = buildTicketPayload(a);
-        await this.fillAssignedResourceRole(payload, a.assignedResourceRoleName);
+        const built = buildTicketPayload(a);
+        await this.fillAssignedResourceRole(built, a.assignedResourceRoleName);
+        // Same required-field and custom-field checks as the preview, before the POST.
+        const payload = await assertEntityValid('Tickets', built, this.picklistCache, this.logger);
         const id = await s.createTicket(payload);
         return { result: id, message: `Successfully created ticket with ID: ${id}` };
       }],
@@ -1390,6 +1394,7 @@ export class AutotaskToolHandler {
         // billingCodeID (work type) belongs to ticket/task entries only; Regular
         // Time takes its work type from the category, so it is ignored there.
         if (isRegularTime) delete a.billingCodeID;
+        await assertEntityValid('TimeEntries', a, this.picklistCache, this.logger);
         const id = await s.createTimeEntry(a); return { result: id, message: `Successfully created time entry with ID: ${id}` };
       }],
 

@@ -19,6 +19,7 @@ import {
   blockingProblems,
   hoursBetween,
 } from './confirm-payload.js';
+import { checkEntity, EntityValidationError } from './entity-validation.js';
 
 export const CONFIRM_CARD_RESOURCE_URI = 'ui://autotask/confirm-card.html';
 
@@ -66,6 +67,11 @@ export interface ConfirmCard {
   };
   /** Which create argument the work-type dropdown sets. */
   workTypeKey?: 'billingCodeID' | 'category';
+  /**
+   * Create-argument keys Autotask's field info marks required. The card never
+   * offers "Autotask default" (omit the key) for these.
+   */
+  required: string[];
   /** Autotask web UI base (https://wwN.autotask.net) for the post-create "Open ticket" link. Absent = no link. */
   webBase?: string;
 }
@@ -156,11 +162,21 @@ const TICKET_PICKLIST_ROWS: Array<[key: string, label: string]> = [
  * (the writable fields, with the assigned resource's role already filled in).
  */
 export async function buildTicketDraft(
-  payload: Record<string, any>,
+  input: Record<string, any>,
   deps: DraftDeps,
 ): Promise<ConfirmDraft> {
   const { service, picklists, logger } = deps;
   const warnings: string[] = [];
+
+  // What Autotask requires comes from its own field info: a missing picklist
+  // field takes the flagged default (and the card shows it); anything else
+  // missing, or an unknown custom field, fails the preview.
+  const check = await checkEntity('Tickets', input, picklists, logger, { applyDefaults: true, deferToCard: true });
+  if (check.problems.length > 0) throw new EntityValidationError(check.problems, 'Tickets');
+  const payload = check.args;
+  const required = new Set(check.required);
+  const withDefault = (key: string, options: ConfirmOption[]): ConfirmOption[] =>
+    required.has(key) ? options : [{ id: null, name: DEFAULT_WORK_TYPE_NAME }, ...options];
   const errors = blockingProblems('ticket', payload);
 
   const [statusOptions, priorityOptions, queueOptions] = await Promise.all([
@@ -251,9 +267,10 @@ export async function buildTicketDraft(
     warnings,
     errors,
     options: {
-      status: [{ id: null, name: DEFAULT_WORK_TYPE_NAME }, ...statusOptions],
-      priority: [{ id: null, name: DEFAULT_WORK_TYPE_NAME }, ...priorityOptions],
+      status: withDefault('status', statusOptions),
+      priority: withDefault('priority', priorityOptions),
     },
+    required: check.required,
   };
   const webBase = await resolveWebBase(service);
   if (webBase) card.webBase = webBase;
@@ -445,7 +462,7 @@ export async function buildTimeEntryDraft(
 
     // Work type: a BillingCodes id, or Autotask's default when omitted.
     const codes = (await safely(() => service.getWorkTypeBillingCodes(), logger, 'work types')) ?? [];
-    options.workType = [{ id: null, name: DEFAULT_WORK_TYPE_NAME }, ...codes.map((c) => ({ id: c.id, name: c.name }))];
+    options.workType = codes.map((c) => ({ id: c.id, name: c.name }));
     workTypeKey = 'billingCodeID';
     if (a.billingCodeID !== undefined && a.billingCodeID !== null) {
       args.billingCodeID = a.billingCodeID;
@@ -483,6 +500,15 @@ export async function buildTimeEntryDraft(
   args.summaryNotes = a.summaryNotes ?? '';
   if (a.internalNotes) args.internalNotes = a.internalNotes;
 
+  // Required fields from Autotask's field info (see buildTicketDraft).
+  const check = await checkEntity('TimeEntries', args, picklists, logger, { applyDefaults: true, deferToCard: true });
+  if (check.problems.length > 0) throw new EntityValidationError(check.problems, 'TimeEntries');
+  Object.assign(args, check.args);
+  // "Autotask default" (omit billingCodeID) only where Autotask does not require a work type.
+  if (!isRegularTime && options.workType && !check.required.includes('billingCodeID')) {
+    options.workType = [{ id: null, name: DEFAULT_WORK_TYPE_NAME }, ...options.workType];
+  }
+
   const errors = blockingProblems('timeEntry', args);
 
   const parentComplete =
@@ -517,6 +543,7 @@ export async function buildTimeEntryDraft(
     errors,
     options,
     workTypeKey,
+    required: check.required,
   };
   const webBase = await resolveWebBase(service);
   if (webBase) card.webBase = webBase;
