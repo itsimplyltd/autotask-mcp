@@ -60,7 +60,7 @@ import {
 } from '../types/autotask';
 import { McpServerConfig } from '../types/mcp';
 import { Logger } from '../utils/logger';
-import { FieldInfo, PicklistValue } from './picklist.cache';
+import { FieldInfo, PicklistValue, UdfDefinition } from './picklist.cache';
 
 /**
  * Default "match all" filter required by Autotask for unconstrained queries.
@@ -3360,6 +3360,21 @@ export class AutotaskService {
       }
       throw error;
     }
+  }
+
+  /** Custom (user-defined) field definitions for an entity. */
+  async getUdfDefinitions(entityType: string): Promise<UdfDefinition[]> {
+    const http = await this.ensureClient();
+    const { fields } = await http.udfInfo(entityType);
+    return fields
+      .filter((f: any) => f && typeof f.name === 'string')
+      .map((f: any): UdfDefinition => ({
+        name: f.name,
+        ...(f.label ? { label: String(f.label) } : {}),
+        ...(f.dataType ? { dataType: String(f.dataType) } : {}),
+        isRequired: f.isRequired === true,
+        isActive: f.isActive !== false,
+      }));
   }
 
   // =====================================================

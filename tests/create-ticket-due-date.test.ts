@@ -40,8 +40,10 @@ function mockFetchOk(body: unknown): jest.SpyInstance {
   } as unknown as Response);
 }
 
+// The create is the only POST; the field-info and UDF lookups that precede it are GETs.
 function firstRequestBody(fetchMock: jest.SpyInstance): any {
-  return JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
+  const post = fetchMock.mock.calls.find(c => (c[1] as RequestInit)?.method === 'POST');
+  return JSON.parse((post![1] as RequestInit).body as string);
 }
 
 beforeEach(() => {

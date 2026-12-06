@@ -1068,6 +1068,15 @@ export class AutotaskHttpClient {
     return { fields: res?.fields || res?.items || [] };
   }
 
+  /** GET /{Entity}/entityInformation/userDefinedFields - the entity's custom field definitions. */
+  async udfInfo(entity: string): Promise<{ fields: any[] }> {
+    const res = await this.request<{ fields?: any[]; items?: any[] }>(
+      'GET',
+      `/${entity}/entityInformation/userDefinedFields`,
+    );
+    return { fields: res?.fields || res?.items || [] };
+  }
+
   /**
    * Picklist values for a specific field. Autotask typically embeds picklist
    * values inline inside the field info response, so we derive them from
