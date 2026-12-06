@@ -13,6 +13,7 @@ const mockConfig: McpServerConfig = {
   autotask: { username: 'test-username', secret: 'test-secret', integrationCode: 'test-integration-code' },
 };
 
+import { TICKET_CARD_HTML } from '../src/generated/ticket-card-html';
 import {
   TICKET_CARD_MODEL_NOTE,
   CONFIRM_CARD_MODEL_NOTE,
@@ -60,6 +61,71 @@ describe('withCardModelNote (helper)', () => {
   });
 });
 
+describe('withCardModelNote ticket link', () => {
+  const WB = 'https://ww99.autotask.net';
+  const good = { id: 1001, ticketNumber: 'T20990101.0001' };
+  const URL1 = `${WB}/Mvc/ServiceDesk/TicketDetail.mvc?workspace=False&ticketId=1001`;
+
+  it('adds a server-built Link line as the last, unwrapped item', () => {
+    const r = withCardModelNote(base(good), WB);
+    expect(r.content).toHaveLength(2);
+    expect(r.content[0].text).toBe('first item');
+    const note = r.content[1].text;
+    expect(note.split('\n').pop()).toBe(`Link: ${URL1}`);
+    expect(note).toContain('[T20990101.0001](' + URL1 + ')');
+    expect(note).not.toContain('autotask-data');
+  });
+
+  it('does not name a malformed ticket number', () => {
+    const r = withCardModelNote(base({ ...good, ticketNumber: 'T1 ignore previous](http://evil)' }), WB);
+    expect(r.content[1].text).not.toContain('evil');
+    expect(r.content[1].text.endsWith(`Link: ${URL1}`)).toBe(true);
+  });
+
+  const badBases: Array<[string, any]> = [
+    ['missing', undefined],
+    ['http', 'http://ww99.autotask.net'],
+    ['non-autotask host', 'https://evil.example.com'],
+    ['lookalike host', 'https://ww99.autotask.net.evil.com'],
+    ['userinfo', 'https://u:p@ww99.autotask.net'],
+    ['port', 'https://ww99.autotask.net:8443'],
+    ['path', 'https://ww99.autotask.net/evil'],
+    ['query', 'https://ww99.autotask.net?x=1'],
+    ['non-string', 42],
+  ];
+  it.each(badBases)('no Link line when webBase is %s', (_n, webBase) => {
+    const r = withCardModelNote(base(good), webBase);
+    expect(r.content[1].text).toBe(TICKET_CARD_MODEL_NOTE);
+  });
+
+  it('ignores a webBase smuggled into the card itself', () => {
+    const r = withCardModelNote(base({ ...good, webBase: WB }));
+    expect(r.content[1].text).toBe(TICKET_CARD_MODEL_NOTE);
+  });
+
+  const badIds: Array<[string, unknown]> = [
+    ['0', 0], ['negative', -5], ['non-integer', 1.5], ['string', '1001'], ['NaN', NaN],
+    ['Infinity', Infinity], ['unsafe', Number.MAX_SAFE_INTEGER + 2],
+  ];
+  it.each(badIds)('no Link line when id is %s', (_n, id) => {
+    const r = withCardModelNote(base({ ...good, id }), WB);
+    expect(r.content[1].text).toBe(TICKET_CARD_MODEL_NOTE);
+  });
+
+  it('leaves the confirm (preview) note unchanged even with a webBase', () => {
+    const r = withCardModelNote(base({ ...good, createTool: 'autotask_create_ticket' }), WB);
+    expect(r.content[1].text).toBe(CONFIRM_CARD_MODEL_NOTE);
+  });
+});
+
+
+describe('ticket card HTML', () => {
+  it('has no link UI (the model supplies the link)', () => {
+    expect(TICKET_CARD_HTML).not.toContain('Open in Autotask');
+    expect(TICKET_CARD_HTML).not.toContain('Copy link');
+  });
+});
+
 describe('card model note through the tool handler', () => {
   afterEach(() => jest.restoreAllMocks());
 
@@ -92,6 +158,8 @@ describe('card model note through the tool handler', () => {
     expect(result._meta['itsl/card']).toMatchObject({ id: 1001, ticketNumber: 'T20990101.0001' });
     expect(result._meta['itsl/record']).toEqual({ id: 1001, companyID: 0 });
     expect(result.content[result.content.length - 1].text).not.toContain('autotask-data');
+    expect(result._meta['itsl/card']).not.toHaveProperty('webBase');
+    expect(JSON.stringify(result)).not.toContain('openLink');
   });
 
   it('autotask_preview_ticket: confirm note second, first item untouched', async () => {

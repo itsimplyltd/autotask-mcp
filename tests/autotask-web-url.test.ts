@@ -5,8 +5,8 @@ import {
   autotaskWebBaseFromApiUrl,
   resolveAutotaskWebBase,
   safeAutotaskWebBase,
+  ticketUrl,
 } from '../src/utils/web-url';
-import { ticketUrl } from '../src/ui-shared/autotask-link';
 import { AutotaskService } from '../src/services/autotask.service';
 import { buildTicketCard } from '../src/handlers/card.builder';
 import { Logger } from '../src/utils/logger';
@@ -128,14 +128,10 @@ describe('card payloads carry webBase', () => {
   const notes = { notes: [] } as any;
   const ticket = { id: 5001, ticketNumber: 'T20990101.0001', title: 'Example ticket', status: 1 };
 
-  it('ticket card includes webBase when known and omits it otherwise', async () => {
-    const withBase = await buildTicketCard(
+  it('ticket card no longer carries webBase (the server adds the link to the model note)', async () => {
+    const card = await buildTicketCard(
       ticket, picklists, { getWebBase: async () => 'https://ww29.autotask.net' } as any, logger, notes,
     );
-    expect(withBase?.webBase).toBe('https://ww29.autotask.net');
-    const without = await buildTicketCard(ticket, picklists, { getWebBase: async () => undefined } as any, logger, notes);
-    expect(without && 'webBase' in without).toBe(false);
-    const noMethod = await buildTicketCard(ticket, picklists, {} as any, logger, notes);
-    expect(noMethod && 'webBase' in noMethod).toBe(false);
+    expect(card && 'webBase' in card).toBe(false);
   });
 });

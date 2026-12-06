@@ -19,8 +19,6 @@
  */
 import { App } from "@modelcontextprotocol/ext-apps";
 import { formatCardDate } from "../src/ui-shared/format-date";
-import { ticketUrl } from "../src/ui-shared/autotask-link";
-import { openLinkButton } from "./link-button";
 
 interface Brand {
   name?: string;
@@ -52,7 +50,6 @@ interface TicketCard {
   estimatedHours?: number;
   notes: Array<{ title?: string; description: string }>;
   noteDefaults?: { noteType: number; publish: number };
-  webBase?: string;
 }
 
 const brand: Brand = window.__BRAND__ ?? {};
@@ -185,10 +182,6 @@ function render(t: TicketCard): void {
       field("Est. hours", t.estimatedHours != null ? String(t.estimatedHours) : undefined),
     ),
     notesSection,
-    (() => {
-      const url = ticketUrl(t.webBase, t.id);
-      return url ? openLinkButton(app, "Open in Autotask", url) : null;
-    })(),
   );
 
   const root = document.getElementById("root")!;

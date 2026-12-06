@@ -43,3 +43,9 @@ export function resolveAutotaskWebBase(
   if (fromEnv) return fromEnv;
   return apiUrl ? autotaskWebBaseFromApiUrl(apiUrl) : undefined;
 }
+
+/** The ticket detail URL, or null unless webBase is present and id is a positive integer. */
+export function ticketUrl(webBase: string | undefined, id: unknown): string | null {
+  if (!webBase || typeof id !== 'number' || !Number.isInteger(id) || id <= 0) return null;
+  return `${webBase.replace(/\/+$/, '')}/Mvc/ServiceDesk/TicketDetail.mvc?workspace=False&ticketId=${id}`;
+}
