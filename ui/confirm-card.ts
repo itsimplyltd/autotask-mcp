@@ -355,10 +355,12 @@ async function describeResult(kind: ConfirmKind, id: number, payload: Record<str
   }
   // The create tool returns only the new id; read the ticket back for its number.
   try {
+    // The ticket number comes from the ticket card in the result's _meta
+    // (itsl/card); the details result no longer carries structuredContent.
     const result = (await app.callServerTool({ name: "autotask_get_ticket_details", arguments: { ticketID: id } })) as {
-      structuredContent?: { data?: { ticketNumber?: string } };
+      _meta?: Record<string, unknown>;
     };
-    const number = result.structuredContent?.data?.ticketNumber;
+    const number = (result._meta?.["itsl/card"] as { ticketNumber?: string } | undefined)?.ticketNumber;
     if (number) return `Ticket created: ${number} (ID ${id}).`;
   } catch {
     /* the ticket exists; the number is a nicety */
@@ -366,23 +368,14 @@ async function describeResult(kind: ConfirmKind, id: number, payload: Record<str
   return `Ticket created: ID ${id}.`;
 }
 
-function extractCard(result: {
-  structuredContent?: unknown;
-  content?: Array<{ type: string; text?: string }>;
-}): ConfirmCard | null {
-  const candidates: unknown[] = [result.structuredContent];
-  const text = (result.content ?? []).find((c) => c.type === "text")?.text;
-  if (text) {
-    try {
-      candidates.push(JSON.parse(text));
-    } catch {
-      /* the text summary is not JSON */
-    }
-  }
-  for (const c of candidates) {
-    const card = (c as { data?: { _card?: ConfirmCard } } | undefined)?.data?._card;
-    if (card && (card.kind === "ticket" || card.kind === "timeEntry") && card.args) return card;
-  }
+// The card arrives in the tool result's _meta["itsl/card"]. It is NOT in
+// structuredContent (hosts show the model that instead of content, bypassing the
+// untrusted-content wrapper) and there is no content fallback: content[0] is the
+// wrapped plain-text preview summary, not JSON. If a host drops _meta, no card
+// renders; the model-facing text is still complete.
+function extractCard(result: { _meta?: Record<string, unknown> }): ConfirmCard | null {
+  const card = result._meta?.["itsl/card"] as ConfirmCard | undefined;
+  if (card && (card.kind === "ticket" || card.kind === "timeEntry") && card.args) return card;
   return null;
 }
 

@@ -48,17 +48,44 @@ export const TICKET_CARD_MODEL_NOTE =
 export const CONFIRM_CARD_MODEL_NOTE =
   'Display note: in clients that support MCP Apps cards, this preview is also shown to the user as a confirmation card where they can edit the fields and press Confirm. If the card is shown, do not restate its fields or put them in a table, and do not create the record yourself unless the user asks you to. Reply briefly with anything that needs their attention (warnings or errors above). If the user asks for the details, give them.';
 
+/** Result-level `_meta` keys carrying card data to the ui:// iframe. */
+export const CARD_META_KEY = 'itsl/card';
+export const RECORD_META_KEY = 'itsl/record';
+
+/**
+ * Builds the result `_meta` for a card result. Card data travels here, NOT in
+ * structuredContent: hosts such as Claude Code show the model structuredContent
+ * in place of `content`, which would bypass the untrusted-content wrapper on
+ * client-written text. MCP Apps hosts forward the result `_meta` to the iframe.
+ *
+ * `itsl/record` holds numeric ids ONLY (no free text), so the gateway audit log
+ * can still record which record and client a call touched. Non-numeric values
+ * are dropped.
+ */
+export function buildCardMeta(
+  card: unknown,
+  ids: Record<string, unknown>,
+): Record<string, unknown> {
+  const record: Record<string, number> = {};
+  for (const [k, v] of Object.entries(ids)) {
+    if (typeof v === 'number' && Number.isFinite(v)) record[k] = v;
+  }
+  const meta: Record<string, unknown> = {};
+  if (card) meta[CARD_META_KEY] = card;
+  if (Object.keys(record).length > 0) meta[RECORD_META_KEY] = record;
+  return meta;
+}
+
 /**
  * Appends the matching display note as a second content item when the result
- * carries a `_card` (structuredContent.data._card). Never alters content[0];
+ * carries a card (`_meta["itsl/card"]`). Never alters content[0];
  * results without a card are returned untouched. A confirm card is told apart
  * by its `createTool` field.
  */
 export function withCardModelNote<
-  T extends { content: Array<{ type: 'text'; text: string }>; structuredContent?: Record<string, unknown> },
+  T extends { content: Array<{ type: 'text'; text: string }>; _meta?: Record<string, unknown> },
 >(result: T): T {
-  const data = result.structuredContent?.data as { _card?: { createTool?: unknown } } | undefined;
-  const card = data?._card;
+  const card = result._meta?.[CARD_META_KEY] as { createTool?: unknown } | undefined;
   if (!card || typeof card !== 'object') return result;
   const text = card.createTool ? CONFIRM_CARD_MODEL_NOTE : TICKET_CARD_MODEL_NOTE;
   return { ...result, content: [...result.content, { type: 'text', text }] };

@@ -220,7 +220,7 @@ describe('MCP Apps ticket card', () => {
     });
   });
 
-  describe('autotask_get_ticket_details result (content/structuredContent split)', () => {
+  describe('autotask_get_ticket_details result (content/_meta split)', () => {
     const mockConfig: McpServerConfig = {
       name: 'test-server',
       version: '1.0.0',
@@ -231,7 +231,7 @@ describe('MCP Apps ticket card', () => {
       },
     };
 
-    it('returns the full ticket in content and the card in structuredContent', async () => {
+    it('returns the full ticket in content and the card in _meta, never structuredContent', async () => {
       const service = new AutotaskService(mockConfig, logger);
       jest.spyOn(service, 'getTicket').mockResolvedValue({
         id: 48217,
@@ -258,9 +258,12 @@ describe('MCP Apps ticket card', () => {
       expect(result.content[0].text).toContain('nobody can connect since 8am');
       expect(result.content[0].text).toMatch(/^<autotask-data>/);
 
-      const structured = result.structuredContent as { data?: { _card?: Record<string, unknown> } };
-      expect(structured?.data?._card).toBeDefined();
-      expect(structured?.data?._card).toMatchObject({ id: 48217, ticketNumber: 'T20260717.0042' });
+      expect((result as any).structuredContent).toBeUndefined();
+      expect(result._meta?.['itsl/card']).toMatchObject({ id: 48217, ticketNumber: 'T20260717.0042' });
+      // Numeric ids only, so the gateway audit can record the record without free text.
+      expect(result._meta?.['itsl/record']).toEqual({ id: 48217 });
+      // The last content item is the unwrapped display note.
+      expect(result.content[1].text).toMatch(/^Display note/);
     });
   });
 });

@@ -350,7 +350,7 @@ export class AutotaskMcpServer {
         return {
           content: result.content,
           isError: result.isError,
-          structuredContent: result.structuredContent
+          _meta: result._meta
         };
       } catch (error) {
         this.logger.error(`Failed to call tool ${request.params.name}:`, error);
