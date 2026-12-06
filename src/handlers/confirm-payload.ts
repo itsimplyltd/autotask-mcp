@@ -238,7 +238,6 @@ export interface CreateOutcome {
 export function parseCreateOutcome(result: {
   isError?: boolean;
   content?: Array<{ type: string; text?: string }>;
-  structuredContent?: unknown;
 }): CreateOutcome {
   const text = (result.content ?? []).find((c) => c.type === 'text')?.text ?? '';
   if (result.isError) {
@@ -257,10 +256,6 @@ export function parseCreateOutcome(result: {
     if (typeof parsed.data === 'number') id = parsed.data;
   } catch {
     /* not JSON */
-  }
-  if (id === undefined) {
-    const sc = result.structuredContent as { data?: unknown } | undefined;
-    if (typeof sc?.data === 'number') id = sc.data;
   }
   // Some create paths answer with a "please specify" message and no id; that
   // is not a success.

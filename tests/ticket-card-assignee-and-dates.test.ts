@@ -54,9 +54,9 @@ describe('get_ticket_details assignee resolution', () => {
     const result: any = await handler.callTool('autotask_get_ticket_details', { ticketID: 1001 });
     expect(result.isError).toBeFalsy();
     expect(getResource).toHaveBeenCalledWith(777);
-    expect(result.structuredContent.data.assignedTo).toBe('Sam Example');
-    expect(result.structuredContent.data._card.assignedTo).toBe('Sam Example');
-    expect(result.structuredContent.data._card.assigned).toBe(true);
+    expect(result.structuredContent).toBeUndefined();
+    expect(result._meta['itsl/card'].assignedTo).toBe('Sam Example');
+    expect(result._meta['itsl/card'].assigned).toBe(true);
   });
 
   it('a failed lookup still succeeds, with no resolved name but assigned=true', async () => {
@@ -64,7 +64,7 @@ describe('get_ticket_details assignee resolution', () => {
     const handler = setupHandler(getResource);
     const result: any = await handler.callTool('autotask_get_ticket_details', { ticketID: 1001 });
     expect(result.isError).toBeFalsy();
-    const card = result.structuredContent.data._card;
+    const card = result._meta['itsl/card'];
     expect(card.assignedTo).toBeUndefined();
     expect(card.assigned).toBe(true);
   });

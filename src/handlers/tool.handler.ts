@@ -10,7 +10,7 @@ import { formatCompactResponse, detectEntityType, COMPACT_SEARCH_TOOLS } from '.
 import { MappingService } from '../utils/mapping.service.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
 import { TOOL_DEFINITIONS, TOOL_CATEGORIES } from './tool.definitions.js';
-import { buildTicketCard, fetchRecentTicketNotes, withCardModelNote, type RecentTicketNotes, type TicketCard } from './card.builder.js';
+import { buildCardMeta, buildTicketCard, fetchRecentTicketNotes, withCardModelNote, type RecentTicketNotes, type TicketCard } from './card.builder.js';
 import { buildTicketDraft, buildTimeEntryDraft, formatPreviewText, type ConfirmDraft } from './confirm.builder.js';
 import { vendorStatus } from '../utils/vendor-error.js';
 import { buildTicketSearchParams } from './intent-router.js';
@@ -171,11 +171,12 @@ export interface McpToolResult {
     text: string;
   }>;
   /**
-   * SEP-1865: the full result payload (e.g. `{ message, data }` for
-   * ticket-detail results), distinct from the short human-readable summary
-   * in `content`. Callers needing the full data must read this field.
+   * Result-level `_meta`: card data for the ui:// iframe under `itsl/card`, and
+   * numeric record ids under `itsl/record` (for audit). Deliberately NOT
+   * structuredContent, which some hosts show the model instead of `content`,
+   * bypassing the untrusted-content wrapper.
    */
-  structuredContent?: Record<string, unknown>;
+  _meta?: Record<string, unknown>;
   isError?: boolean;
 }
 
@@ -2108,8 +2109,8 @@ export class AutotaskToolHandler {
 
       const { result, message } = await handler(args);
 
-      // Confirmation-card previews: the draft travels as structuredContent
-      // (the card reads data._card); the model gets a plain-text summary that
+      // Confirmation-card previews: the card travels in result _meta
+      // (itsl/card), never structuredContent; the model gets a plain-text summary that
       // ends by telling it to ask before creating. Names and titles in the text
       // come from Autotask, so it is wrapped like any other free text.
       if (PREVIEW_TOOLS.has(name)) {
@@ -2117,7 +2118,11 @@ export class AutotaskToolHandler {
         this.logger.debug(`Successfully executed tool: ${name}`);
         return withCardModelNote({
           content: [{ type: 'text', text: markUntrustedContent(name, formatPreviewText(draft)) }],
-          structuredContent: { message, data: { ...draft } },
+          _meta: buildCardMeta(draft._card, {
+            companyID: draft.args.companyID,
+            ticketID: draft.args.ticketID,
+            resourceID: draft.args.resourceID,
+          }),
         });
       }
 
@@ -2152,8 +2157,7 @@ export class AutotaskToolHandler {
         // MCP Apps: attach the normalized card payload the ui:// ticket card
         // renders from. Best-effort — a null card just means no UI surface.
         if (name === 'autotask_get_ticket_details') {
-          // WYREAI-527: the model only sees `content`, not structuredContent,
-          // so the text must carry the ticket itself (description, linked CI,
+          // WYREAI-527: the model only sees `content`, so the text must carry the ticket itself (description, linked CI,
           // dates, people, notes), whether or not a card could be built.
           // Notes are fetched once here and shared with the card.
           const recentNotes: RecentTicketNotes = typeof data.id === 'number'
@@ -2166,7 +2170,7 @@ export class AutotaskToolHandler {
             // IT Simply fork: the text carries the full ticket (upstream's WYREAI-527 format), wrapped in the
             // untrusted-content marker so the model sees client-authored text flagged as data.
             content: [{ type: 'text', text: markUntrustedContent(name, formatTicketDetailsText(data, card, recentNotes)) }],
-            structuredContent: { message, data },
+            _meta: buildCardMeta(card, { id: data.id, companyID: data.companyID }),
           });
         }
         this.logger.debug(`Successfully executed tool: ${name}`);

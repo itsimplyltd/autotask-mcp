@@ -99,10 +99,9 @@ describe('WYREAI-527 autotask_get_ticket_details content text', () => {
     expect(record.configurationItem).toMatchObject({ id: 9001, referenceTitle: 'HQ-FW01' });
     expect(record._card).toBeUndefined();
 
-    // structuredContent still carries the card for MCP Apps hosts.
-    const structured = result.structuredContent as { data?: Record<string, any> };
-    expect(structured.data?._card).toMatchObject({ id: 48217 });
-    expect(structured.data?.configurationItem).toMatchObject({ id: 9001 });
+    // The card travels in result _meta for MCP Apps hosts; no structuredContent.
+    expect((result as any).structuredContent).toBeUndefined();
+    expect(result._meta?.['itsl/card']).toMatchObject({ id: 48217 });
   });
 
   it('still returns the ticket when the CI lookup fails', async () => {
@@ -134,8 +133,7 @@ describe('WYREAI-527 autotask_get_ticket_details content text', () => {
     expect(text).toContain(DESCRIPTION);
     expect(text).toContain('- Triage: Confirmed on two laptops.');
     expect(text).toContain('Full ticket record (JSON):');
-    const structured = result.structuredContent as { data: Record<string, any> };
-    expect(structured.data._card).toBeUndefined();
+    expect(result._meta?.['itsl/card']).toBeUndefined();
   });
 
   it('says notes are unavailable (with the HTTP status) when the notes fetch fails, not "none"', async () => {
@@ -166,8 +164,7 @@ describe('WYREAI-527 autotask_get_ticket_details content text', () => {
     const notesSpy = jest.spyOn(service, 'searchTicketNotes');
     const result = await handler.callTool('autotask_get_ticket_details', { ticketID: 48217 });
     expect(notesSpy).toHaveBeenCalledTimes(1);
-    const structured = result.structuredContent as { data: Record<string, any> };
-    expect(structured.data._card.notes).toEqual([{ title: 'Triage', description: 'Confirmed on two laptops.' }]);
+    expect((result._meta?.['itsl/card'] as any).notes).toEqual([{ title: 'Triage', description: 'Confirmed on two laptops.' }]);
   });
 
   it('says when no CI is linked and skips the lookup', async () => {
@@ -271,9 +268,8 @@ describe('WYREAI-527 note writing enabled (card with noteDefaults)', () => {
     const result = await handler.callTool('autotask_get_ticket_details', { ticketID: 48217, fullDetails });
 
     expect(result.isError).toBeFalsy();
-    const structured = result.structuredContent as { data: Record<string, any> };
     // The exact Net3 shape: card attached, with note-writing defaults.
-    expect(structured.data._card.noteDefaults).toEqual({ noteType: 1, publish: 2 });
+    expect((result._meta?.['itsl/card'] as any).noteDefaults).toEqual({ noteType: 1, publish: 2 });
 
     const text = result.content[0].text;
     expect(text).toContain('Ticket T20260717.0042: VPN outage - main office');

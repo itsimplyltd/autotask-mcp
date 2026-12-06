@@ -189,9 +189,10 @@ describe('autotask_preview_ticket through the tool handler', () => {
       companyID: 900, title: 'T', description: 'D', assignedResourceID: 12, dueDateTime: '2026-12-10T17:00:00Z',
     });
     expect(result.isError).toBeFalsy();
-    const data = (result.structuredContent as any).data;
-    expect(data.args.assignedResourceRoleID).toBe(7);
-    expect(data._card.rows).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Role', value: 'Help Desk' })]));
+    expect((result as any).structuredContent).toBeUndefined();
+    const card = (result._meta as any)['itsl/card'];
+    expect(card.args.assignedResourceRoleID).toBe(7);
+    expect(card.rows).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Role', value: 'Help Desk' })]));
   });
 
   it('writes nothing: no create, update or delete call is made', async () => {
@@ -428,10 +429,12 @@ describe('autotask_preview_time_entry through the tool handler', () => {
       endDateTime: '2026-12-04T10:00:00Z', summaryNotes: 'Fixed it',
     });
     expect(result.isError).toBeFalsy();
-    const data = (result.structuredContent as any).data;
-    expect(data.kind).toBe('timeEntry');
-    expect(data._card.createTool).toBe('autotask_create_time_entry');
-    expect(data.args.hoursWorked).toBe(1);
+    expect((result as any).structuredContent).toBeUndefined();
+    const card = (result._meta as any)['itsl/card'];
+    expect(card.kind).toBe('timeEntry');
+    expect(card.createTool).toBe('autotask_create_time_entry');
+    expect(card.args.hoursWorked).toBe(1);
+    expect((result._meta as any)['itsl/record']).toEqual({ ticketID: 5001, resourceID: 12 });
     expect(result.content[0].text).toMatch(/ask them to confirm before calling autotask_create_time_entry/);
     for (const s of spies) expect(s).not.toHaveBeenCalled();
   });
@@ -562,6 +565,8 @@ describe('the card\'s confirm payload', () => {
     expect(parseCreateOutcome({ content: [{ type: 'text', text: '{"message":"ok","data":4242}' }] })).toEqual({ ok: true, id: 4242 });
     expect(parseCreateOutcome({ isError: true, content: [{ type: 'text', text: '{"error":"dueDateTime is required","tool":"x"}' }] })).toEqual({ ok: false, error: 'dueDateTime is required' });
     expect(parseCreateOutcome({ content: [{ type: 'text', text: 'Please specify who is logging this time.' }] }).ok).toBe(false);
+    // The id is read from content only; structuredContent is no longer consulted.
+    expect(parseCreateOutcome({ content: [{ type: 'text', text: 'no id here' }], structuredContent: { data: 9 } } as any).ok).toBe(false);
   });
 });
 

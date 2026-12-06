@@ -195,26 +195,22 @@ function render(t: TicketCard): void {
   root.replaceChildren(el("div", "card", el("div", "card__bar"), body));
 }
 
-// autotask-mcp wraps tool results as { message, data } and attaches the
-// normalized card to ticket-details results as data._card.
-function extractCard(obj: unknown): TicketCard | null {
-  const o = obj as { data?: { _card?: TicketCard } };
-  const card = o?.data?._card;
+// The normalized card arrives in the ticket-details result's
+// _meta["itsl/card"]. It is NOT in structuredContent (hosts show the model that
+// instead of content, bypassing the untrusted-content wrapper), and there is no
+// content fallback: content[0] is wrapped prose, not JSON. If a host drops
+// _meta, no card renders; the model-facing text is still complete.
+function extractCard(meta: Record<string, unknown> | undefined): TicketCard | null {
+  const card = meta?.["itsl/card"] as TicketCard | undefined;
   return card && typeof card.id === "number" && card.ticketNumber ? card : null;
 }
 
 applyBrand();
 
 // Must be set before connect() so the initial tool-result isn't missed.
-app.ontoolresult = (result: { content?: Array<{ type: string; text?: string }> }) => {
-  const payload = (result.content ?? []).find((c) => c.type === "text");
-  if (!payload?.text) return;
-  try {
-    const card = extractCard(JSON.parse(payload.text));
-    if (card) render(card);
-  } catch {
-    /* ignore malformed payloads */
-  }
+app.ontoolresult = (result: { _meta?: Record<string, unknown> }) => {
+  const card = extractCard(result._meta);
+  if (card) render(card);
 };
 
 app.connect();
