@@ -5,8 +5,8 @@ import {
   autotaskWebBaseFromApiUrl,
   resolveAutotaskWebBase,
   safeAutotaskWebBase,
+  ticketUrl,
 } from '../src/utils/web-url';
-import { ticketUrl } from '../src/ui-shared/autotask-link';
 import { AutotaskService } from '../src/services/autotask.service';
 import { buildTicketCard } from '../src/handlers/card.builder';
 import { Logger } from '../src/utils/logger';

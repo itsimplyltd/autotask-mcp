@@ -10,8 +10,7 @@ import { PicklistCache } from '../services/picklist.cache.js';
 import { Logger } from '../utils/logger.js';
 import { UNKNOWN_RESOURCE_NAME } from '../utils/mapping.service.js';
 import { vendorStatus } from '../utils/vendor-error.js';
-import { safeAutotaskWebBase } from '../utils/web-url.js';
-import { ticketUrl } from '../ui-shared/autotask-link.js';
+import { safeAutotaskWebBase, ticketUrl } from '../utils/web-url.js';
 
 /** Best-effort web base from the service; tolerates services without the method (test doubles). */
 export async function resolveWebBase(service: AutotaskService): Promise<string | undefined> {
