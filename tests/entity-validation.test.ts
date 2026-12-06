@@ -386,3 +386,22 @@ describe('builders called directly', () => {
     ).rejects.toThrow(/internalNotes/);
   });
 });
+
+describe('the confirm card has no link UI', () => {
+  it('has no openLink or clipboard call, open-ticket button, link CSS or webBase', async () => {
+    // The bundled MCP App SDK defines an openLink method itself, so the page
+    // is checked for the card's own link UI and the source for any call.
+    const { CONFIRM_CARD_HTML } = await import('../src/generated/confirm-card-html');
+    for (const re of [/Open ticket/, /link-fallback/, /autotask-link/, /webBase/, /writeText/]) {
+      expect(CONFIRM_CARD_HTML).not.toMatch(re);
+    }
+    const source = require('fs').readFileSync(require('path').join(__dirname, '../ui/confirm-card.ts'), 'utf8');
+    expect(source).not.toMatch(/openLink|clipboard|link-button|autotask-link|webBase/i);
+  });
+
+  it('draft cards carry no webBase', async () => {
+    const { handler } = makeHandler();
+    const c = card(await handler.callTool('autotask_preview_ticket', { ...TICKET_ARGS }));
+    expect('webBase' in c).toBe(false);
+  });
+});

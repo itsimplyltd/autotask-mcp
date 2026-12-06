@@ -11,7 +11,6 @@
 
 import { AutotaskService } from '../services/autotask.service.js';
 import { PicklistCache } from '../services/picklist.cache.js';
-import { resolveWebBase } from './card.builder.js';
 import { Logger } from '../utils/logger.js';
 import {
   ConfirmKind,
@@ -72,8 +71,6 @@ export interface ConfirmCard {
    * offers "Autotask default" (omit the key) for these.
    */
   required: string[];
-  /** Autotask web UI base (https://wwN.autotask.net) for the post-create "Open ticket" link. Absent = no link. */
-  webBase?: string;
 }
 
 export interface ConfirmDraft {
@@ -272,8 +269,6 @@ export async function buildTicketDraft(
     },
     required: check.required,
   };
-  const webBase = await resolveWebBase(service);
-  if (webBase) card.webBase = webBase;
   return { kind: 'ticket', args, warnings, errors, _card: card };
 }
 
@@ -545,8 +540,6 @@ export async function buildTimeEntryDraft(
     workTypeKey,
     required: check.required,
   };
-  const webBase = await resolveWebBase(service);
-  if (webBase) card.webBase = webBase;
   return { kind: 'timeEntry', args, warnings, errors, _card: card };
 }
 
