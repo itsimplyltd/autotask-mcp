@@ -246,9 +246,15 @@ describe('autotask_create_ticket checks before the POST', () => {
     const { handler, createTicket, fieldInfo, udfInfo } = makeHandler();
     fieldInfo.mockRejectedValue(new Error('429'));
     udfInfo.mockRejectedValue(new Error('429'));
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
     const result = await handler.callTool('autotask_create_ticket', { ...TICKET_ARGS });
     expect(result.isError).toBeFalsy();
     expect(createTicket).toHaveBeenCalledTimes(1);
+    // Fail-open is visible: entity and error message, no record data.
+    const lines = warn.mock.calls.map((c) => String(c[0]));
+    expect(lines.some((l) => /field info for Tickets unavailable.*429/.test(l))).toBe(true);
+    expect(lines.some((l) => /UDF definitions for Tickets unavailable.*429/.test(l))).toBe(true);
+    expect(lines.join(' ')).not.toContain('Printer offline');
   });
 });
 

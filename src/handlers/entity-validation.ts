@@ -172,7 +172,9 @@ export async function checkEntity(
     try {
       return await fn();
     } catch (error) {
-      logger.debug(`Entity validation: ${what} for ${entity} unavailable, skipping that check`, error);
+      logger.warn(
+        `Entity validation: ${what} for ${entity} unavailable, skipping that check: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return undefined;
     }
   };
