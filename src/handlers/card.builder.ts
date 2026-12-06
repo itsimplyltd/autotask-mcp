@@ -10,6 +10,8 @@ import { PicklistCache } from '../services/picklist.cache.js';
 import { Logger } from '../utils/logger.js';
 import { UNKNOWN_RESOURCE_NAME } from '../utils/mapping.service.js';
 import { vendorStatus } from '../utils/vendor-error.js';
+import { safeAutotaskWebBase } from '../utils/web-url.js';
+import { ticketUrl } from '../ui-shared/autotask-link.js';
 
 /** Best-effort web base from the service; tolerates services without the method (test doubles). */
 export async function resolveWebBase(service: AutotaskService): Promise<string | undefined> {
@@ -44,6 +46,36 @@ export const TICKET_CARD_META = {
  */
 export const TICKET_CARD_MODEL_NOTE =
   'Display note: in clients that support MCP Apps cards, this result is also shown to the user as an interactive card with the fields above. If the card is shown, do not restate its fields or put them in a table. Reply with a short summary of what needs attention and anything the card does not make obvious. If the user asks for the details, give them.';
+
+const TICKET_NUMBER = /^T\d{8}\.\d{4}$/;
+
+/**
+ * Ticket note variant carrying a server-built link. Card links open in the host's embedded browser, which some
+ * device-compliance policies block; a markdown link in the model's reply opens in the default browser. Everything
+ * in the Link line is rebuilt here from validated parts: webBase is re-checked (it must already be a bare https
+ * Autotask origin) and the id must be a positive safe integer. The ticket number is only named when it matches
+ * Autotask's format. No free text from Autotask goes outside the untrusted wrapper.
+ */
+function ticketNoteWithLink(
+  card: { id?: unknown; ticketNumber?: unknown },
+  webBase: unknown,
+): string | undefined {
+  const safe = safeAutotaskWebBase(webBase);
+  // safeAutotaskWebBase normalises to a bare origin; reject anything it had to strip (path, query, fragment).
+  if (!safe || webBase !== safe) return undefined;
+  if (typeof card.id !== 'number' || !Number.isSafeInteger(card.id)) return undefined;
+  const url = ticketUrl(safe, card.id);
+  if (!url) return undefined;
+  const number = typeof card.ticketNumber === 'string' && TICKET_NUMBER.test(card.ticketNumber) ? card.ticketNumber : undefined;
+  const text = number ? `the ticket number (e.g. [${number}](${url}))` : 'the ticket number';
+  return (
+    'Display note: in clients that support MCP Apps cards, this result is also shown to the user as an interactive card with the fields above. ' +
+    'If the card is shown, do not restate its fields or put them in a table. ' +
+    `Reply with a short summary of what needs attention and anything the card does not make obvious, then give the ticket as a markdown link using ${text} as the link text. ` +
+    'If the user asks for the details, give them.\n' +
+    `Link: ${url}`
+  );
+}
 
 export const CONFIRM_CARD_MODEL_NOTE =
   'Display note: in clients that support MCP Apps cards, this preview is also shown to the user as a confirmation card where they can edit the fields and press Confirm. If the card is shown, do not restate its fields or put them in a table, and do not create the record yourself unless the user asks you to. Reply briefly with anything that needs their attention (warnings or errors above). If the user asks for the details, give them.';
@@ -84,10 +116,10 @@ export function buildCardMeta(
  */
 export function withCardModelNote<
   T extends { content: Array<{ type: 'text'; text: string }>; _meta?: Record<string, unknown> },
->(result: T): T {
-  const card = result._meta?.[CARD_META_KEY] as { createTool?: unknown } | undefined;
+>(result: T, webBase?: string): T {
+  const card = result._meta?.[CARD_META_KEY] as { createTool?: unknown; id?: unknown; ticketNumber?: unknown } | undefined;
   if (!card || typeof card !== 'object') return result;
-  const text = card.createTool ? CONFIRM_CARD_MODEL_NOTE : TICKET_CARD_MODEL_NOTE;
+  const text = card.createTool ? CONFIRM_CARD_MODEL_NOTE : (ticketNoteWithLink(card, webBase) ?? TICKET_CARD_MODEL_NOTE);
   return { ...result, content: [...result.content, { type: 'text', text }] };
 }
 
@@ -149,8 +181,6 @@ export interface TicketCard {
   estimatedHours?: number;
   notes: Array<{ title?: string; description: string }>;
   noteDefaults?: { noteType: number; publish: number };
-  /** Autotask web UI base (https://wwN.autotask.net); the card composes the ticket link from it. Absent = no link. */
-  webBase?: string;
 }
 
 const CARD_NOTE_LIMIT = 5;
@@ -209,9 +239,6 @@ export async function buildTicketCard(
 
   const noteDefaults = await resolveNoteDefaults(picklists, logger);
   if (noteDefaults) card.noteDefaults = noteDefaults;
-
-  const webBase = await resolveWebBase(service);
-  if (webBase) card.webBase = webBase;
 
   return card;
 }

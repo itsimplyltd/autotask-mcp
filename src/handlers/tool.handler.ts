@@ -10,7 +10,7 @@ import { formatCompactResponse, detectEntityType, COMPACT_SEARCH_TOOLS } from '.
 import { MappingService } from '../utils/mapping.service.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
 import { TOOL_DEFINITIONS, TOOL_CATEGORIES } from './tool.definitions.js';
-import { buildCardMeta, buildTicketCard, fetchRecentTicketNotes, withCardModelNote, type RecentTicketNotes, type TicketCard } from './card.builder.js';
+import { buildCardMeta, buildTicketCard, resolveWebBase, fetchRecentTicketNotes, withCardModelNote, type RecentTicketNotes, type TicketCard } from './card.builder.js';
 import { buildTicketDraft, buildTimeEntryDraft, formatPreviewText, type ConfirmDraft } from './confirm.builder.js';
 import { vendorStatus } from '../utils/vendor-error.js';
 import { buildTicketSearchParams } from './intent-router.js';
@@ -2166,12 +2166,13 @@ export class AutotaskToolHandler {
           const card = await buildTicketCard(data, this.picklistCache, this.autotaskService, this.logger, recentNotes);
           if (card) data._card = card;
           this.logger.debug(`Successfully executed tool: ${name}`);
+          const webBase = await resolveWebBase(this.autotaskService);
           return withCardModelNote({
             // IT Simply fork: the text carries the full ticket (upstream's WYREAI-527 format), wrapped in the
             // untrusted-content marker so the model sees client-authored text flagged as data.
             content: [{ type: 'text', text: markUntrustedContent(name, formatTicketDetailsText(data, card, recentNotes)) }],
             _meta: buildCardMeta(card, { id: data.id, companyID: data.companyID }),
-          });
+          }, webBase);
         }
         this.logger.debug(`Successfully executed tool: ${name}`);
         responseText = JSON.stringify({ message, data });
