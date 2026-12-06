@@ -611,7 +611,7 @@ describe('registration and the ui:// resource', () => {
   it('formatPreviewText ends with the confirm instruction', () => {
     const text = formatPreviewText({
       kind: 'ticket', args: { title: 'T' }, warnings: ['w'], errors: [],
-      _card: { kind: 'ticket', createTool: 'autotask_create_ticket', heading: 'Create ticket', args: { title: 'T' }, rows: [], warnings: ['w'], errors: [], options: {} },
+      _card: { kind: 'ticket', createTool: 'autotask_create_ticket', heading: 'Create ticket', args: { title: 'T' }, rows: [], warnings: ['w'], errors: [], options: {}, required: [] },
     });
     expect(text.split('\n').pop()).toMatch(/ask them to confirm before calling autotask_create_ticket/);
   });

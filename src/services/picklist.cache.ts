@@ -26,6 +26,20 @@ export interface FieldInfo {
   picklistParentValueField?: string;
 }
 
+/** One custom (user-defined) field definition on an entity. */
+export interface UdfDefinition {
+  name: string;
+  label?: string;
+  dataType?: string;
+  isRequired: boolean;
+  isActive: boolean;
+}
+
+type UdfInfoFn = (entityType: string) => Promise<UdfDefinition[]>;
+
+/** Field info and UDF definitions change rarely; re-read them after an hour. */
+export const META_CACHE_TTL_MS = 60 * 60 * 1000;
+
 type FieldInfoFn = (entityType: string, opts?: { signal?: AbortSignal }) => Promise<FieldInfo[]>;
 
 export class PicklistCache {
@@ -33,13 +47,47 @@ export class PicklistCache {
   private loading: Map<string, Promise<FieldInfo[]>> = new Map();
   private logger: Logger;
   private getFieldInfoFn: FieldInfoFn;
+  private getUdfInfoFn: UdfInfoFn | undefined;
+  private ttlMs: number;
+  private loadedAt: Map<string, number> = new Map();
+  private udfCache: Map<string, { at: number; defs: UdfDefinition[] }> = new Map();
+  private udfLoading: Map<string, Promise<UdfDefinition[]>> = new Map();
 
   constructor(
     logger: Logger,
-    getFieldInfoFn: FieldInfoFn
+    getFieldInfoFn: FieldInfoFn,
+    getUdfInfoFn?: UdfInfoFn,
+    ttlMs: number = META_CACHE_TTL_MS,
   ) {
     this.logger = logger;
     this.getFieldInfoFn = getFieldInfoFn;
+    this.getUdfInfoFn = getUdfInfoFn;
+    this.ttlMs = ttlMs;
+  }
+
+  private fresh(at: number | undefined): boolean {
+    return at !== undefined && Date.now() - at < this.ttlMs;
+  }
+
+  /**
+   * UDF definitions for an entity (lazy-loaded, cached for the TTL, concurrent
+   * callers share one request). Rejects on a failed lookup; nothing is cached.
+   */
+  async getUdfDefinitions(entityType: string): Promise<UdfDefinition[]> {
+    if (!this.getUdfInfoFn) throw new Error('UDF definitions are not available');
+    const hit = this.udfCache.get(entityType);
+    if (hit && this.fresh(hit.at)) return hit.defs;
+    const pending = this.udfLoading.get(entityType);
+    if (pending) return pending;
+    const load = this.getUdfInfoFn(entityType);
+    this.udfLoading.set(entityType, load);
+    try {
+      const defs = await load;
+      this.udfCache.set(entityType, { at: Date.now(), defs });
+      return defs;
+    } finally {
+      this.udfLoading.delete(entityType);
+    }
   }
 
   /**
@@ -47,7 +95,7 @@ export class PicklistCache {
    */
   async getFields(entityType: string, opts?: { signal?: AbortSignal }): Promise<FieldInfo[]> {
     // Return cached if available
-    if (this.cache.has(entityType)) {
+    if (this.cache.has(entityType) && this.fresh(this.loadedAt.get(entityType))) {
       return this.cache.get(entityType)!;
     }
 
@@ -61,6 +109,7 @@ export class PicklistCache {
     if (opts?.signal) {
       const fields = await this.loadFields(entityType, opts.signal);
       this.cache.set(entityType, fields);
+      this.loadedAt.set(entityType, Date.now());
       return fields;
     }
 
@@ -71,6 +120,7 @@ export class PicklistCache {
     try {
       const fields = await loadPromise;
       this.cache.set(entityType, fields);
+      this.loadedAt.set(entityType, Date.now());
       return fields;
     } finally {
       this.loading.delete(entityType);
@@ -118,8 +168,12 @@ export class PicklistCache {
   clearCache(entityType?: string): void {
     if (entityType) {
       this.cache.delete(entityType);
+      this.loadedAt.delete(entityType);
+      this.udfCache.delete(entityType);
     } else {
       this.cache.clear();
+      this.loadedAt.clear();
+      this.udfCache.clear();
     }
   }
 

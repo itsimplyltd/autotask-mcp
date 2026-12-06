@@ -14,8 +14,6 @@
  * carry untrusted PSA text, which only ever lands in text nodes.
  */
 import { App } from "@modelcontextprotocol/ext-apps";
-import { ticketUrl } from "../src/ui-shared/autotask-link";
-import { openLinkButton } from "./link-button";
 import {
   CREATE_TOOL_FOR_KIND,
   blockingProblems,
@@ -57,7 +55,8 @@ interface ConfirmCard {
   errors: string[];
   options: { status?: ConfirmOption[]; priority?: ConfirmOption[]; workType?: ConfirmOption[] };
   workTypeKey?: "billingCodeID" | "category";
-  webBase?: string;
+  /** Create-argument keys Autotask requires: no "Autotask default" (omit the key) option for these. */
+  required?: string[];
 }
 
 const brand: Brand = window.__BRAND__ ?? {};
@@ -102,6 +101,12 @@ function textarea(value: string): HTMLTextAreaElement {
   const t = document.createElement("textarea");
   t.value = value;
   return t;
+}
+
+/** The options for one field, without the "Autotask default" (null) entry when the field is required. */
+function offered(card: ConfirmCard, key: string, options: ConfirmOption[] | undefined): ConfirmOption[] {
+  const all = options ?? [];
+  return card.required?.includes(key) ? all.filter((o) => o.id !== null) : all;
 }
 
 /** A dropdown over server-supplied options; the option value is its index. */
@@ -198,8 +203,8 @@ function render(card: ConfirmCard): void {
     const a = card.args;
     const title = input("text", str(a.title));
     const description = textarea(str(a.description));
-    const prio = card.options.priority ?? [];
-    const stat = card.options.status ?? [];
+    const prio = offered(card, "priority", card.options.priority);
+    const stat = offered(card, "status", card.options.status);
     const priority = select(prio, a.priority);
     const statusSel = select(stat, a.status);
     const due = input("text", str(a.dueDateTime), { placeholder: "2026-03-15T17:00:00Z" });
@@ -224,7 +229,7 @@ function render(card: ConfirmCard): void {
     const end = input("text", str(a.endDateTime), { placeholder: "optional, ISO 8601" });
     const summary = textarea(str(a.summaryNotes));
     const internal = textarea(str(a.internalNotes));
-    const wt = card.options.workType ?? [];
+    const wt = offered(card, card.workTypeKey ?? "billingCodeID", card.options.workType);
     const isCategory = card.workTypeKey === "category";
     const workType = select(wt, a[card.workTypeKey ?? "billingCodeID"], isCategory ? "Choose a category" : undefined);
     controls.push(
@@ -300,10 +305,6 @@ function render(card: ConfirmCard): void {
       messages.replaceChildren();
       root.classList.add("card--done");
       status.replaceChildren(el("div", "msg msg--ok", await describeResult(card.kind, outcome.id as number, payload)));
-      // A new ticket links to itself; a time entry links to its ticket (none when it is on a task).
-      const linkedId = card.kind === "ticket" ? outcome.id : payload.ticketID;
-      const url = ticketUrl(card.webBase, linkedId);
-      if (url) status.append(openLinkButton(app, "Open ticket", url));
     } catch (error) {
       phase = "editing";
       confirm.textContent = "Confirm";

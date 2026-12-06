@@ -9,7 +9,6 @@ import {
 import { ticketUrl } from '../src/ui-shared/autotask-link';
 import { AutotaskService } from '../src/services/autotask.service';
 import { buildTicketCard } from '../src/handlers/card.builder';
-import { buildTicketDraft, buildTimeEntryDraft } from '../src/handlers/confirm.builder';
 import { Logger } from '../src/utils/logger';
 import type { McpServerConfig } from '../src/types/mcp';
 
@@ -138,41 +137,5 @@ describe('card payloads carry webBase', () => {
     expect(without && 'webBase' in without).toBe(false);
     const noMethod = await buildTicketCard(ticket, picklists, {} as any, logger, notes);
     expect(noMethod && 'webBase' in noMethod).toBe(false);
-  });
-
-  function confirmService(webBase: string | undefined) {
-    return {
-      getWebBase: async () => webBase,
-      getCompany: async () => ({ companyName: 'Example Co' }),
-      getContact: async () => null,
-      getResource: async () => ({ firstName: 'Alex', lastName: 'Example' }),
-      getTicket: async () => ({ id: 5001, ticketNumber: 'T20990101.0001', title: 'Example', status: 1 }),
-      getTask: async () => null,
-      searchResourceRoles: async () => [],
-      resolveRoleForResource: async () => 7,
-      resolveResourceByName: async () => ({ id: 12 }),
-      resolveCallerResourceId: async () => 12,
-      getWorkTypeBillingCodes: async () => [],
-      getInternalBillingCodeNames: async () => [],
-      searchTimeEntries: async () => [],
-    } as any;
-  }
-  const deps = (service: any) => ({ service, picklists, logger, now: new Date('2026-12-05T00:00:00Z') });
-  const TICKET_ARGS = { companyID: 900, title: 'Example', description: 'd', queueID: 30, dueDateTime: '2026-12-10T17:00:00Z' };
-  const ENTRY = { ticketID: 5001, resourceID: 12, dateWorked: '2026-12-04', hoursWorked: 1, summaryNotes: 'x' };
-
-  it('confirm ticket card includes webBase when known and omits it otherwise', async () => {
-    const withBase = await buildTicketDraft({ ...TICKET_ARGS }, deps(confirmService('https://ww29.autotask.net')));
-    expect(withBase._card.webBase).toBe('https://ww29.autotask.net');
-    const without = await buildTicketDraft({ ...TICKET_ARGS }, deps(confirmService(undefined)));
-    expect('webBase' in without._card).toBe(false);
-  });
-
-  it('confirm time entry card includes webBase when known and omits it otherwise', async () => {
-    const withBase = await buildTimeEntryDraft({ ...ENTRY }, deps(confirmService('https://ww29.autotask.net')));
-    expect(withBase._card.webBase).toBe('https://ww29.autotask.net');
-    expect(withBase._card.args.ticketID).toBe(5001);
-    const without = await buildTimeEntryDraft({ ...ENTRY }, deps(confirmService(undefined)));
-    expect('webBase' in without._card).toBe(false);
   });
 });
