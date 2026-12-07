@@ -765,6 +765,10 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         subIssueType: {
           type: 'number',
           description: 'Sub issue type ID (picklist). Must be valid for the selected issueType. Use autotask_get_field_info (entityType "Tickets", fieldName "subIssueType") to discover valid values.'
+        },
+        estimatedHours: {
+          type: 'number',
+          description: 'Estimated hours of work for the ticket. Decimals are allowed, e.g. 1.5 for an hour and a half. Send a number, not a string.'
         }
       },
       required: ['ticketId']
