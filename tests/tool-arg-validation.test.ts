@@ -148,6 +148,24 @@ describe('execute_tool argument validation', () => {
     expect(updateSpy).toHaveBeenCalledWith(153715, expect.objectContaining({ priority: 2 }));
   });
 
+  it('accepts a decimal estimatedHours on update_ticket and passes it through', async () => {
+    const fetchMock = mockFetch();
+    const { updateSpy, handler } = setup();
+    const res = await executeTool(handler, 'autotask_update_ticket', { ticketId: 1, estimatedHours: 1.5 });
+    expect(res.isError).toBeFalsy();
+    expect(updateSpy).toHaveBeenCalledWith(1, expect.objectContaining({ estimatedHours: 1.5 }));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a decimal estimatedHours reaches Autotask in the PATCH body as a number', async () => {
+    const fetchMock = mockFetch(200, { itemId: 1 });
+    const handler = new AutotaskToolHandler(new AutotaskService(config, logger), logger);
+    const res = await executeTool(handler, 'autotask_update_ticket', { ticketId: 1, estimatedHours: 0.25 });
+    expect(res.isError).toBeFalsy();
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({ id: 1, estimatedHours: 0.25 });
+  });
+
   it('a valid call reaches Autotask as PATCH /Tickets with the id in the body', async () => {
     const fetchMock = mockFetch(200, { itemId: 153715 });
     const handler = new AutotaskToolHandler(new AutotaskService(config, logger), logger);
