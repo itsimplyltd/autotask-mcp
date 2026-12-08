@@ -769,6 +769,10 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         estimatedHours: {
           type: 'number',
           description: 'Estimated hours of work for the ticket. Decimals are allowed, e.g. 1.5 for an hour and a half. Send a number, not a string.'
+        },
+        resolution: {
+          type: 'string',
+          description: 'Ticket-level resolution text. This is the Resolution field on the ticket itself, NOT a ticket note.'
         }
       },
       required: ['ticketId']
