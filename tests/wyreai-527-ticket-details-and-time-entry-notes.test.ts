@@ -205,7 +205,9 @@ describe('WYREAI-527 time entry search keeps internalNotes', () => {
 
     const result = await handler.callTool('autotask_search_time_entries', { ticketId: 48217 });
     expect(result.isError).toBeFalsy();
-    const body = JSON.parse(result.content[0].text);
+    // search_time_entries is wrapped in the untrusted-content marker (ATM-022).
+    const unwrapMarker = (t: string) => { const m = /^<autotask-data>\n([\s\S]*)\n<\/autotask-data>/.exec(t); return m ? m[1] : t; };
+    const body = JSON.parse(unwrapMarker(result.content[0].text));
     expect(body.items[0].internalNotes).toBe('Customer declined the extended warranty');
     expect(body.items[0].summaryNotes).toBe('Replaced switch');
   });

@@ -1,4 +1,4 @@
-import { markUntrustedContent, UNTRUSTED_CONTENT_TOOLS } from '../src/utils/untrusted-content.js';
+import { markUntrustedContent, NO_FREE_TEXT_TOOLS } from '../src/utils/untrusted-content.js';
 
 const ON: NodeJS.ProcessEnv = {};
 const OFF: NodeJS.ProcessEnv = { AUTOTASK_UNTRUSTED_MARKERS: 'off' };
@@ -51,7 +51,7 @@ describe('untrusted content markers', () => {
   });
 
   it('covers the tools that actually carry client-authored text', () => {
-    // Guards the list against someone adding a note or ticket tool later and
+    // Guards against a free-text tool ever being added to the exemption set; and
     // forgetting this exists.
     for (const tool of [
       'autotask_get_ticket_details',
@@ -61,7 +61,7 @@ describe('untrusted content markers', () => {
       'autotask_search_contacts',
       'autotask_raw_request',
     ]) {
-      expect(UNTRUSTED_CONTENT_TOOLS.has(tool)).toBe(true);
+      expect(NO_FREE_TEXT_TOOLS.has(tool)).toBe(false);
     }
   });
 
@@ -80,7 +80,7 @@ describe('untrusted content markers', () => {
 describe('ticket note attachments and merged read tools', () => {
   it('marks ticket note attachment results as untrusted', () => {
     for (const name of ['autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments']) {
-      expect(UNTRUSTED_CONTENT_TOOLS.has(name)).toBe(true);
+      expect(NO_FREE_TEXT_TOOLS.has(name)).toBe(false);
       expect(markUntrustedContent(name, '{"data":[]}', ON)).toContain('<autotask-data>');
     }
   });

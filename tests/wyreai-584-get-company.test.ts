@@ -68,7 +68,9 @@ function setup(company: Record<string, unknown> | null, fields: unknown[] | Erro
   return { handler, getCompany, getFields };
 }
 
-const parse = (r: any) => JSON.parse(r.content[0].text);
+// get_company is default-wrapped in the untrusted-content marker (ATM-022).
+const unwrapMarker = (t: string) => { const m = /^<autotask-data>\n([\s\S]*)\n<\/autotask-data>/.exec(t); return m ? m[1] : t; };
+const parse = (r: any) => JSON.parse(unwrapMarker(r.content[0].text));
 
 describe('WYREAI-584 autotask_get_company', () => {
   it('returns the full entity, not the compact search shape', async () => {

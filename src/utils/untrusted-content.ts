@@ -25,41 +25,41 @@
 // tool text strictly and cannot tolerate the wrapper.
 
 /**
- * Tools whose results carry externally-authored free text.
+ * Tools whose results are provably free of externally-authored text. Every
+ * tool NOT listed here is wrapped (default-wrap): a new tool is untrusted until
+ * someone decides otherwise, rather than silently unmarked until someone
+ * remembers to list it (the allow-list this replaced let ~30 free-text tools
+ * through, ATM-022).
  *
- * Deliberately NOT every tool. Marking everything trains the reader to ignore
- * the marker, and most of this API returns IDs, enumerations and timestamps
- * that nobody outside the organisation can influence. These are the ones where
- * a third party chooses the words:
+ * Only add a tool when its output is limited to IDs, numbers, enums, booleans,
+ * timestamps, or strings authored by this organisation or by this server. When
+ * in doubt, leave it out.
  *
- *  - ticket titles/descriptions and every flavour of note: inbound client
- *    email and client-portal replies, stored verbatim
- *  - contact and company names, addresses: supplied by the client
- *  - attachment filenames: chosen by whoever uploaded
- *  - ticket history: re-surfaces prior values of the fields above
- *  - the raw request passthrough: can return any entity, so assume the worst
+ *  - test_connection: a fixed success object
+ *  - list_queues / list_ticket_statuses / list_ticket_priorities /
+ *    get_field_info: picklist and field metadata configured by Autotask admins
+ *  - list_categories / list_category_tools: this server's static tool catalogue
+ *  - router: a tool suggestion built from the caller's own intent, not Autotask
+ *  - delete_*: echo back the caller's own ID (or true)
+ *
+ * autotask_execute_tool is deliberately absent and is never marked under its
+ * own name: the handler marks by the inner tool it dispatched to.
  */
-export const UNTRUSTED_CONTENT_TOOLS: ReadonlySet<string> = new Set([
-  'autotask_search_tickets',
-  'autotask_get_ticket_details',
-  'autotask_preview_ticket',
-  'autotask_preview_time_entry',
-  'autotask_get_ticket_note',
-  'autotask_search_ticket_notes',
-  'autotask_get_company_note',
-  'autotask_search_company_notes',
-  'autotask_get_project_note',
-  'autotask_search_project_notes',
-  'autotask_search_contacts',
-  'autotask_search_companies',
-  'autotask_get_ticket_attachment',
-  'autotask_search_ticket_attachments',
-  'autotask_get_ticket_note_attachment',
-  'autotask_search_ticket_note_attachments',
-  'autotask_get_ticket_history',
-  'autotask_search_ticket_history',
-  'autotask_search_configuration_items',
-  'autotask_raw_request',
+export const NO_FREE_TEXT_TOOLS: ReadonlySet<string> = new Set([
+  'autotask_test_connection',
+  'autotask_list_queues',
+  'autotask_list_ticket_statuses',
+  'autotask_list_ticket_priorities',
+  'autotask_get_field_info',
+  'autotask_list_categories',
+  'autotask_list_category_tools',
+  'autotask_router',
+  'autotask_delete_ticket_charge',
+  'autotask_delete_ticket_checklist_item',
+  'autotask_delete_quote_item',
+  'autotask_delete_service_call',
+  'autotask_delete_service_call_ticket',
+  'autotask_delete_service_call_ticket_resource',
 ]);
 
 const OPEN_TAG = '<autotask-data>';
@@ -91,14 +91,14 @@ function markersEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 /**
- * Wraps a tool's response text in an untrusted-content boundary when that tool
- * returns externally-authored text.
+ * Wraps a tool's response text in an untrusted-content boundary unless the tool is known to
+ * return no free text.
  *
  * @param toolName - Tool whose result this is.
  * @param responseText - The serialized result.
  * @param env - Environment, injectable for tests.
- * @returns The wrapped text, or the input unchanged when the tool is not in
- * UNTRUSTED_CONTENT_TOOLS or markers are disabled.
+ * @returns The wrapped text, or the input unchanged when the tool is in
+ * NO_FREE_TEXT_TOOLS or markers are disabled.
  */
 export function markUntrustedContent(
   toolName: string,
@@ -106,6 +106,6 @@ export function markUntrustedContent(
   env: NodeJS.ProcessEnv = process.env
 ): string {
   if (!markersEnabled(env)) return responseText;
-  if (!UNTRUSTED_CONTENT_TOOLS.has(toolName)) return responseText;
+  if (NO_FREE_TEXT_TOOLS.has(toolName)) return responseText;
   return `${OPEN_TAG}\n${neutraliseClosingTag(responseText)}\n${CLOSE_TAG}\n\n${TRAILER}`;
 }
