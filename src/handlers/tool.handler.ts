@@ -2112,6 +2112,13 @@ export class AutotaskToolHandler {
       if (!handler) throw new Error(`Unknown tool: ${name}`);
       this.assertValidArguments(name, rawArgs);
 
+      // autotask_execute_tool returns its inner handler's result unchanged, so
+      // the untrusted-content decision must follow the tool that actually ran
+      // (ATM-022). Marking happens once, here, never inside the dispatch.
+      const markName = name === 'autotask_execute_tool' && typeof args.toolName === 'string'
+        ? args.toolName
+        : name;
+
       const { result, message } = await handler(args);
 
       // Confirmation-card previews: the card travels in result _meta
@@ -2122,7 +2129,7 @@ export class AutotaskToolHandler {
         const draft = result as ConfirmDraft;
         this.logger.debug(`Successfully executed tool: ${name}`);
         return withCardModelNote({
-          content: [{ type: 'text', text: markUntrustedContent(name, formatPreviewText(draft)) }],
+          content: [{ type: 'text', text: markUntrustedContent(markName, formatPreviewText(draft)) }],
           _meta: buildCardMeta(draft._card, {
             companyID: draft.args.companyID,
             ticketID: draft.args.ticketID,
@@ -2175,7 +2182,7 @@ export class AutotaskToolHandler {
           return withCardModelNote({
             // IT Simply fork: the text carries the full ticket (upstream's WYREAI-527 format), wrapped in the
             // untrusted-content marker so the model sees client-authored text flagged as data.
-            content: [{ type: 'text', text: markUntrustedContent(name, formatTicketDetailsText(data, card, recentNotes)) }],
+            content: [{ type: 'text', text: markUntrustedContent(markName, formatTicketDetailsText(data, card, recentNotes)) }],
             _meta: buildCardMeta(card, { id: data.id, companyID: data.companyID }),
           }, webBase);
         }
@@ -2190,7 +2197,7 @@ export class AutotaskToolHandler {
       // email lands in ticket descriptions and notes verbatim. No-op for tools
       // that return only IDs, enums and timestamps. See untrusted-content.ts.
       return {
-        content: [{ type: 'text', text: markUntrustedContent(name, responseText) }],
+        content: [{ type: 'text', text: markUntrustedContent(markName, responseText) }],
       };
 
     } catch (error) {
