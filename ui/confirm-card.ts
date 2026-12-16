@@ -18,9 +18,14 @@ import {
   CREATE_TOOL_FOR_KIND,
   blockingProblems,
   buildConfirmPayload,
+  endTimeAfter,
+  hoursBetween,
+  localTimeOf,
   otherFieldRows,
   parseCreateOutcome,
+  timeRangeToUtc,
   type ConfirmKind,
+  type CreateOutcome,
   type TicketEdits,
   type TimeEntryEdits,
 } from "../src/handlers/confirm-payload";
@@ -62,7 +67,12 @@ interface ConfirmCard {
 const brand: Brand = window.__BRAND__ ?? {};
 const app = new App({ name: "Autotask Confirmation Card", version: "1.0.0" });
 
-type Phase = "editing" | "sending" | "done" | "cancelled";
+type Phase = "editing" | "sending" | "done" | "uncertain" | "cancelled";
+
+/** The user's time zone: the host's if it says, else the browser's. */
+function userTimeZone(): string {
+  return app.getHostContext()?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
 
 function applyBrand(): void {
   const root = document.documentElement.style;
@@ -225,8 +235,27 @@ function render(card: ConfirmCard): void {
     const a = card.args;
     const date = input("date", str(a.dateWorked).slice(0, 10));
     const hours = input("number", str(a.hoursWorked), { step: "0.25", min: "0" });
-    const start = input("text", str(a.startDateTime), { placeholder: "optional, ISO 8601" });
-    const end = input("text", str(a.endDateTime), { placeholder: "optional, ISO 8601" });
+    const zone = userTimeZone();
+    const start = input("time", localTimeOf(a.startDateTime, zone));
+    const end = input("time", localTimeOf(a.endDateTime, zone));
+    // Start, end and hours always agree: a new start or new hours moves the
+    // end, and a new end changes the hours.
+    const moveEnd = (): void => {
+      const h = Number.parseFloat(hours.value);
+      if (h > 0) end.value = endTimeAfter(date.value, start.value, h, zone);
+    };
+    start.addEventListener("input", () => {
+      if (start.value) moveEnd();
+      else end.value = "";
+    });
+    hours.addEventListener("input", () => {
+      if (start.value) moveEnd();
+    });
+    end.addEventListener("input", () => {
+      const range = timeRangeToUtc(date.value, start.value, end.value, zone);
+      const h = hoursBetween(range.startDateTime, range.endDateTime);
+      if (h !== undefined) hours.value = String(h);
+    });
     const summary = textarea(str(a.summaryNotes));
     const internal = textarea(str(a.internalNotes));
     const wt = offered(card, card.workTypeKey ?? "billingCodeID", card.options.workType);
@@ -234,7 +263,7 @@ function render(card: ConfirmCard): void {
     const workType = select(wt, a[card.workTypeKey ?? "billingCodeID"], isCategory ? "Choose a category" : undefined);
     controls.push(
       el("div", "edit__row", labelled("Date worked", date), labelled("Hours", hours)),
-      el("div", "edit__row", labelled("Start (optional)", start), labelled("End (optional)", end)),
+      el("div", "edit__row", labelled(`Start (optional, ${zone})`, start), labelled(`End (optional, ${zone})`, end)),
       labelled(isCategory ? "Category (work type)" : "Work type", workType),
       labelled("Summary notes", summary),
       labelled("Internal notes", internal),
@@ -244,8 +273,7 @@ function render(card: ConfirmCard): void {
         dateWorked: date.value,
         summaryNotes: summary.value,
         internalNotes: internal.value,
-        startDateTime: start.value,
-        endDateTime: end.value,
+        ...timeRangeToUtc(date.value, start.value, end.value, zone),
       };
       const h = Number.parseFloat(hours.value);
       if (!Number.isNaN(h)) edits.hoursWorked = h;
@@ -295,23 +323,37 @@ function render(card: ConfirmCard): void {
     cancel.disabled = true;
     confirm.textContent = "Creating…";
     status.replaceChildren();
+    let outcome: CreateOutcome;
     try {
       const result = await app.callServerTool({ name: createTool, arguments: payload });
-      const outcome = parseCreateOutcome(result as Parameters<typeof parseCreateOutcome>[0]);
-      if (!outcome.ok) throw new Error(outcome.error);
+      outcome = parseCreateOutcome(result as Parameters<typeof parseCreateOutcome>[0]);
+    } catch (error) {
+      // No reply (a timeout, say): the record may still have been created.
+      outcome = { ok: false, uncertain: true, error: error instanceof Error ? error.message : String(error) };
+    }
+    if (outcome.ok) {
       phase = "done";
       lock();
       confirm.textContent = "Created";
       messages.replaceChildren();
       root.classList.add("card--done");
       status.replaceChildren(el("div", "msg msg--ok", await describeResult(card.kind, outcome.id as number, payload)));
-    } catch (error) {
+    } else if (outcome.uncertain) {
+      phase = "uncertain";
+      lock();
+      confirm.textContent = "Check Autotask";
+      status.replaceChildren(
+        el(
+          "div",
+          "msg msg--warn",
+          `This may already have been created. Check Autotask before trying again; to retry, ask for a new preview. Reply: ${outcome.error}`,
+        ),
+      );
+    } else {
       phase = "editing";
       confirm.textContent = "Confirm";
       cancel.disabled = false;
-      status.replaceChildren(
-        el("div", "msg msg--error", `Not created: ${error instanceof Error ? error.message : String(error)}`),
-      );
+      status.replaceChildren(el("div", "msg msg--error", `Not created: ${outcome.error}`));
       refresh();
     }
   });

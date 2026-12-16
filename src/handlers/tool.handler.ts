@@ -16,6 +16,7 @@ import { buildTicketDraft, buildTimeEntryDraft, formatPreviewText, type ConfirmD
 import { vendorStatus } from '../utils/vendor-error.js';
 import { buildTicketSearchParams } from './intent-router.js';
 import { markUntrustedContent } from '../utils/untrusted-content.js';
+import { normaliseDateTime } from './confirm-payload.js';
 import { validateToolArguments } from '../utils/arg-validation.js';
 
 // Deprecated arguments that a handler rejects with its own, more helpful
@@ -1394,6 +1395,9 @@ export class AutotaskToolHandler {
         // billingCodeID (work type) belongs to ticket/task entries only; Regular
         // Time takes its work type from the category, so it is ignored there.
         if (isRegularTime) delete a.billingCodeID;
+        for (const key of ['startDateTime', 'endDateTime']) {
+          if (a[key]) a[key] = normaliseDateTime(String(a[key]), key);
+        }
         await assertEntityValid('TimeEntries', a, this.picklistCache, this.logger);
         const id = await s.createTimeEntry(a); return { result: id, message: `Successfully created time entry with ID: ${id}` };
       }],
@@ -1403,6 +1407,9 @@ export class AutotaskToolHandler {
         const fields: Record<string, any> = { roleID, dateWorked, startDateTime, endDateTime, hoursWorked, summaryNotes, internalNotes };
         const payload: Record<string, any> = {};
         for (const [k, v] of Object.entries(fields)) if (v !== undefined) payload[k] = v;
+        for (const key of ['startDateTime', 'endDateTime']) {
+          if (payload[key]) payload[key] = normaliseDateTime(String(payload[key]), key);
+        }
         if (roleName !== undefined && payload.roleID === undefined) {
           // A role name is only meaningful for the resource that logged the time.
           const entry = await s.getTimeEntry(id);
