@@ -91,6 +91,87 @@ export function hoursBetween(startIso: string, endIso: string): number | undefin
   return Math.round(((end - start) / 3_600_000) * 100) / 100;
 }
 
+const FULL_DATE_TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i;
+
+function toUtcIso(ms: number): string {
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+/**
+ * Check a date-time argument before it goes to Autotask, which reads a bare
+ * "9:30am" as 9:30 UTC today instead of refusing it. A value with an offset is
+ * converted to UTC; one with no offset is returned as given.
+ */
+export function normaliseDateTime(value: string, field: string): string {
+  const text = value.trim();
+  if (!FULL_DATE_TIME.test(text) || Number.isNaN(Date.parse(text))) {
+    throw new Error(
+      `${field} must be a full date and time with a UTC offset, e.g. 2026-03-15T09:30:00+13:00 or 2026-03-14T20:30:00Z (got "${value}").`,
+    );
+  }
+  return /[+-]\d{2}:?\d{2}$/.test(text.slice(10)) ? toUtcIso(Date.parse(text)) : text;
+}
+
+/** Wall-clock date (YYYY-MM-DD) and time (HH:MM) of an instant in a time zone. */
+function wallClock(ms: number, timeZone: string): { date: string; time: string } {
+  const parts: Record<string, string> = {};
+  for (const p of new Intl.DateTimeFormat('en-US', {
+    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).formatToParts(new Date(ms))) parts[p.type] = p.value;
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+}
+
+/** UTC ISO string for a wall-clock date and time in a time zone. undefined when either is blank or invalid. */
+export function zonedToUtcIso(date: string, time: string, timeZone: string): string | undefined {
+  const wanted = Date.parse(`${date}T${time}:00Z`);
+  if (Number.isNaN(wanted)) return undefined;
+  // Correct by the zone's offset; the second pass settles times near a daylight-saving change.
+  let ms = wanted;
+  for (let i = 0; i < 2; i++) {
+    const shown = wallClock(ms, timeZone);
+    ms += wanted - Date.parse(`${shown.date}T${shown.time}:00Z`);
+  }
+  return toUtcIso(ms);
+}
+
+/** HH:MM to show for a draft date-time. One with no offset is already local time. */
+export function localTimeOf(value: unknown, timeZone: string): string {
+  if (typeof value !== 'string' || !FULL_DATE_TIME.test(value.trim())) return '';
+  const text = value.trim();
+  if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(text.slice(10))) return text.slice(11, 16);
+  const ms = Date.parse(text);
+  return Number.isNaN(ms) ? '' : wallClock(ms, timeZone).time;
+}
+
+/**
+ * Start and end as sent to Autotask, from what the card shows: both on the
+ * date worked, in the user's time zone. An end earlier than the start is on the
+ * next day (work past midnight). A blank time gives ''.
+ */
+export function timeRangeToUtc(
+  date: string,
+  start: string,
+  end: string,
+  timeZone: string,
+): { startDateTime: string; endDateTime: string } {
+  let endDate = date;
+  if (start && end && end < start) {
+    const next = Date.parse(`${date}T00:00:00Z`) + 86_400_000;
+    endDate = Number.isNaN(next) ? date : new Date(next).toISOString().slice(0, 10);
+  }
+  return {
+    startDateTime: zonedToUtcIso(date, start, timeZone) ?? '',
+    endDateTime: zonedToUtcIso(endDate, end, timeZone) ?? '',
+  };
+}
+
+/** The end time (HH:MM) that is `hours` after a start on a date. '' when it cannot be worked out. */
+export function endTimeAfter(date: string, start: string, hours: number, timeZone: string): string {
+  const from = zonedToUtcIso(date, start, timeZone);
+  if (!from || !(hours > 0) || hours >= 24) return '';
+  return wallClock(Date.parse(from) + Math.round(hours * 60) * 60_000, timeZone).time;
+}
+
 function present(v: unknown): boolean {
   return v !== undefined && v !== null;
 }
@@ -215,6 +296,12 @@ export function blockingProblems(
   if (typeof payload.hoursWorked !== 'number' || !(payload.hoursWorked > 0)) {
     problems.push('Hours worked must be greater than zero.');
   }
+  if (
+    present(payload.startDateTime) && present(payload.endDateTime) &&
+    Date.parse(String(payload.endDateTime)) <= Date.parse(String(payload.startDateTime))
+  ) {
+    problems.push('The end time must be later than the start time.');
+  }
   if (!present(payload.resourceID)) problems.push('A resource is required.');
   const isRegularTime = !present(payload.ticketID) && !present(payload.taskID);
   if (isRegularTime && blank(payload.category)) problems.push('Choose a category for this Regular Time entry.');
@@ -226,20 +313,27 @@ export interface CreateOutcome {
   ok: boolean;
   /** Error text when !ok. */
   error?: string;
+  /** Set when !ok but the reply was not an error either: the record may exist. */
+  uncertain?: boolean;
   /** The created record's id when ok and it could be read. */
   id?: number;
 }
 
+/** The reply inside the server's untrusted-content boundary (utils/untrusted-content.ts), or the text unchanged. */
+function unwrapUntrusted(text: string): string {
+  return /^<autotask-data>\n([\s\S]*?)\n<\/autotask-data>/.exec(text)?.[1] ?? text;
+}
+
 /**
  * Read the result of a create call as returned through app.callServerTool.
- * The create tools answer { message, data: <new id> } as JSON text, or an
- * { error } envelope with isError set.
+ * The create tools answer { message, data: <new id> } as JSON text inside the
+ * untrusted-content boundary, or an { error } envelope with isError set.
  */
 export function parseCreateOutcome(result: {
   isError?: boolean;
   content?: Array<{ type: string; text?: string }>;
 }): CreateOutcome {
-  const text = (result.content ?? []).find((c) => c.type === 'text')?.text ?? '';
+  const text = unwrapUntrusted((result.content ?? []).find((c) => c.type === 'text')?.text ?? '');
   if (result.isError) {
     let error = text;
     try {
@@ -257,10 +351,10 @@ export function parseCreateOutcome(result: {
   } catch {
     /* not JSON */
   }
-  // Some create paths answer with a "please specify" message and no id; that
-  // is not a success.
+  // No error and no id: never report this as a plain failure, because confirming
+  // again could create a duplicate.
   if (id === undefined) {
-    return { ok: false, error: text || 'Autotask did not return a new record id.' };
+    return { ok: false, uncertain: true, error: text || 'Autotask did not return a new record id.' };
   }
   return { ok: true, id };
 }

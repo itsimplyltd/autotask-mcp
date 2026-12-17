@@ -17,6 +17,7 @@ import {
   CREATE_TOOL_FOR_KIND,
   blockingProblems,
   hoursBetween,
+  normaliseDateTime,
 } from './confirm-payload.js';
 import { checkEntity, EntityValidationError } from './entity-validation.js';
 
@@ -407,6 +408,18 @@ export async function buildTimeEntryDraft(
   }
 
   // Date and hours.
+  a = { ...a };
+  const givenStart = a.startDateTime ? String(a.startDateTime).trim() : undefined;
+  for (const key of ['startDateTime', 'endDateTime'] as const) {
+    if (a[key]) a[key] = normaliseDateTime(String(a[key]), key);
+  }
+  if (!a.dateWorked && givenStart) {
+    // A UTC start can fall on the day before the local date worked.
+    if (/z$/i.test(givenStart)) {
+      throw new Error('Provide dateWorked (YYYY-MM-DD): it cannot be taken from a startDateTime in UTC.');
+    }
+    a.dateWorked = givenStart.slice(0, 10);
+  }
   let hoursWorked: number | undefined = a.hoursWorked;
   if (hoursWorked === undefined && a.startDateTime && a.endDateTime) {
     hoursWorked = hoursBetween(a.startDateTime, a.endDateTime);
@@ -417,7 +430,7 @@ export async function buildTimeEntryDraft(
   if (hoursWorked === undefined) {
     throw new Error('Provide hoursWorked, or both startDateTime and endDateTime so the hours can be worked out.');
   }
-  const dateWorked: string | undefined = a.dateWorked ?? (a.startDateTime ? String(a.startDateTime).slice(0, 10) : undefined);
+  const dateWorked: string | undefined = a.dateWorked;
   if (!dateWorked) {
     throw new Error('Provide dateWorked (YYYY-MM-DD), or a startDateTime to take the date from.');
   }

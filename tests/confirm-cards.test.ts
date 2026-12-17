@@ -34,9 +34,14 @@ import {
   buildTimeEntryConfirmPayload,
   hoursBetween,
   parseCreateOutcome,
+  endTimeAfter,
+  localTimeOf,
+  normaliseDateTime,
+  timeRangeToUtc,
 } from '../src/handlers/confirm-payload';
 import { CONFIRM_CARD_HTML } from '../src/generated/confirm-card-html';
 import { Logger } from '../src/utils/logger';
+import { markUntrustedContent } from '../src/utils/untrusted-content';
 import type { McpServerConfig } from '../src/types/mcp';
 
 const logger = new Logger('error');
@@ -272,11 +277,16 @@ describe('autotask_preview_time_entry draft', () => {
     const { service } = fakeService();
     const { hoursWorked: _h, dateWorked: _d, ...rest } = TICKET_ENTRY;
     const draft = await buildTimeEntryDraft(
-      { ...rest, startDateTime: '2026-12-04T09:00:00Z', endDateTime: '2026-12-04T10:30:00Z' },
+      { ...rest, startDateTime: '2026-12-04T09:00:00+13:00', endDateTime: '2026-12-04T10:30:00+13:00' },
       deps(service),
     );
     expect(draft.args.hoursWorked).toBe(1.5);
     expect(draft.args.dateWorked).toBe('2026-12-04');
+    expect(draft.args.startDateTime).toBe('2026-12-03T20:00:00Z');
+    // The date cannot be taken from a UTC start: it may be the day before.
+    await expect(
+      buildTimeEntryDraft({ ...rest, startDateTime: '2026-12-03T20:00:00Z', endDateTime: '2026-12-03T21:30:00Z' }, deps(service)),
+    ).rejects.toThrow(/Provide dateWorked/);
     expect(hoursBetween('2026-12-04T10:00:00Z', '2026-12-04T09:00:00Z')).toBeUndefined();
   });
 
@@ -564,13 +574,67 @@ describe('the card\'s confirm payload', () => {
   it('reads the create result: id on success, error text on failure', () => {
     expect(parseCreateOutcome({ content: [{ type: 'text', text: '{"message":"ok","data":4242}' }] })).toEqual({ ok: true, id: 4242 });
     expect(parseCreateOutcome({ isError: true, content: [{ type: 'text', text: '{"error":"dueDateTime is required","tool":"x"}' }] })).toEqual({ ok: false, error: 'dueDateTime is required' });
-    expect(parseCreateOutcome({ content: [{ type: 'text', text: 'Please specify who is logging this time.' }] }).ok).toBe(false);
+    expect(parseCreateOutcome({ content: [{ type: 'text', text: 'Please specify who is logging this time.' }] })).toMatchObject({ ok: false, uncertain: true });
+    // What the server really sends: the same JSON inside the untrusted-content boundary.
+    for (const tool of ['autotask_create_time_entry', 'autotask_create_ticket']) {
+      const text = markUntrustedContent(tool, '{"message":"ok","data":4242}', {});
+      expect(text).toContain('<autotask-data>');
+      expect(parseCreateOutcome({ content: [{ type: 'text', text }] })).toEqual({ ok: true, id: 4242 });
+    }
     // The id is read from content only; structuredContent is no longer consulted.
     expect(parseCreateOutcome({ content: [{ type: 'text', text: 'no id here' }], structuredContent: { data: 9 } } as any).ok).toBe(false);
   });
 });
 
 // ---------------------------------------------------------------------------
+
+describe('card times are the user\'s local times', () => {
+  const NZ = 'Pacific/Auckland';
+
+  it('converts a typed time to UTC on the date worked', () => {
+    expect(timeRangeToUtc('2026-12-17', '09:30', '10:00', NZ)).toEqual({
+      startDateTime: '2026-12-16T20:30:00Z', endDateTime: '2026-12-16T21:00:00Z',
+    });
+    expect(timeRangeToUtc('2026-07-17', '09:30', '10:00', NZ).startDateTime).toBe('2026-07-16T21:30:00Z'); // NZST
+    expect(timeRangeToUtc('2026-12-17', '', '', NZ)).toEqual({ startDateTime: '', endDateTime: '' });
+  });
+
+  it('is right on both sides of each daylight-saving change', () => {
+    const start = (date: string, time: string) => timeRangeToUtc(date, time, '', NZ).startDateTime;
+    expect(start('2026-09-27', '01:30')).toBe('2026-09-26T13:30:00Z');
+    expect(start('2026-09-27', '03:30')).toBe('2026-09-26T14:30:00Z');
+    expect(start('2026-04-05', '01:30')).toBe('2026-04-04T12:30:00Z');
+    expect(start('2026-04-05', '03:30')).toBe('2026-04-04T15:30:00Z');
+  });
+
+  it('puts an end before the start on the next day', () => {
+    const r = timeRangeToUtc('2026-12-17', '23:00', '01:00', NZ);
+    expect(hoursBetween(r.startDateTime, r.endDateTime)).toBe(2);
+  });
+
+  it('shows a draft time in local time and sends the same instant back', () => {
+    expect(localTimeOf('2026-12-16T20:30:00Z', NZ)).toBe('09:30');
+    expect(localTimeOf('2026-12-17T09:30:00+13:00', NZ)).toBe('09:30');
+    expect(localTimeOf('2026-12-17T09:30:00', NZ)).toBe('09:30');
+    expect(localTimeOf(undefined, NZ)).toBe('');
+    expect(endTimeAfter('2026-12-17', '09:30', 0.5, NZ)).toBe('10:00');
+  });
+
+  it('refuses a bare time and converts an offset to UTC', () => {
+    for (const bad of ['9:30am', '09:30', '2026-12-17', 'tomorrow']) {
+      expect(() => normaliseDateTime(bad, 'startDateTime')).toThrow(/startDateTime must be a full date and time/);
+    }
+    expect(normaliseDateTime('2026-12-17T09:30:00+13:00', 'startDateTime')).toBe('2026-12-16T20:30:00Z');
+    expect(normaliseDateTime('2026-12-16T20:30:00Z', 'startDateTime')).toBe('2026-12-16T20:30:00Z');
+  });
+
+  it('keeps Confirm off when the end is not after the start', () => {
+    const same = '2026-12-16T20:30:00Z';
+    expect(
+      blockingProblems('timeEntry', { ticketID: 1, resourceID: 1, roleID: 1, dateWorked: '2026-12-17', hoursWorked: 1, startDateTime: same, endDateTime: same }),
+    ).toEqual(['The end time must be later than the start time.']);
+  });
+});
 
 describe('registration and the ui:// resource', () => {
   it('both previews are read-only, carry the confirm card meta and are categorised', () => {

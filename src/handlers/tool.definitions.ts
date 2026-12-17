@@ -1071,11 +1071,11 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         },
         startDateTime: {
           type: 'string',
-          description: 'Start date/time (ISO format)'
+          description: 'Start date and time with a UTC offset, e.g. 2026-03-15T09:30:00+13:00 or 2026-03-14T20:30:00Z. Convert from the user\'s time zone; a value with no offset is stored as UTC.'
         },
         endDateTime: {
           type: 'string',
-          description: 'End date/time (ISO format)'
+          description: 'End date and time with a UTC offset, e.g. 2026-03-15T09:30:00+13:00 or 2026-03-14T20:30:00Z. Convert from the user\'s time zone; a value with no offset is stored as UTC.'
         },
         hoursWorked: {
           type: 'number',
@@ -1125,11 +1125,11 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         },
         startDateTime: {
           type: 'string',
-          description: 'Start date/time (ISO format)'
+          description: 'Start date and time with a UTC offset, e.g. 2026-03-15T09:30:00+13:00 or 2026-03-14T20:30:00Z. Convert from the user\'s time zone; a value with no offset is stored as UTC.'
         },
         endDateTime: {
           type: 'string',
-          description: 'End date/time (ISO format)'
+          description: 'End date and time with a UTC offset, e.g. 2026-03-15T09:30:00+13:00 or 2026-03-14T20:30:00Z. Convert from the user\'s time zone; a value with no offset is stored as UTC.'
         },
         hoursWorked: {
           type: 'number',
