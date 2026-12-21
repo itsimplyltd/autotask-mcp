@@ -7,7 +7,12 @@
 // the card. A gateway's shape check refuses unknown keys, so a stray key would
 // make Confirm fail, and a missing key would silently write the wrong record.
 
-export type ConfirmKind = 'ticket' | 'timeEntry' | 'company' | 'contact' | 'configurationItem';
+/** The kinds whose card is built by the shared record-preview builder (record-previews.ts). */
+export type RecordKind =
+  | 'opportunity' | 'quote' | 'quoteItem' | 'project' | 'phase' | 'task' | 'contract'
+  | 'contractService' | 'serviceCall' | 'expenseReport' | 'expenseItem' | 'ticketCharge';
+
+export type ConfirmKind = 'ticket' | 'timeEntry' | 'company' | 'contact' | 'configurationItem' | RecordKind;
 
 export const CREATE_TOOL_FOR_KIND: Record<ConfirmKind, string> = {
   ticket: 'autotask_create_ticket',
@@ -15,7 +20,134 @@ export const CREATE_TOOL_FOR_KIND: Record<ConfirmKind, string> = {
   company: 'autotask_create_company',
   contact: 'autotask_create_contact',
   configurationItem: 'autotask_create_configuration_item',
+  opportunity: 'autotask_create_opportunity',
+  quote: 'autotask_create_quote',
+  quoteItem: 'autotask_create_quote_item',
+  project: 'autotask_create_project',
+  phase: 'autotask_create_phase',
+  task: 'autotask_create_task',
+  contract: 'autotask_create_contract',
+  contractService: 'autotask_create_contract_service',
+  serviceCall: 'autotask_create_service_call',
+  expenseReport: 'autotask_create_expense_report',
+  expenseItem: 'autotask_create_expense_item',
+  ticketCharge: 'autotask_create_ticket_charge',
 };
+
+/** The preview tool for each record kind. */
+export const PREVIEW_TOOL_FOR_KIND: Record<RecordKind, string> = {
+  opportunity: 'autotask_preview_opportunity',
+  quote: 'autotask_preview_quote',
+  quoteItem: 'autotask_preview_quote_item',
+  project: 'autotask_preview_project',
+  phase: 'autotask_preview_phase',
+  task: 'autotask_preview_task',
+  contract: 'autotask_preview_contract',
+  contractService: 'autotask_preview_contract_service',
+  serviceCall: 'autotask_preview_service_call',
+  expenseReport: 'autotask_preview_expense_report',
+  expenseItem: 'autotask_preview_expense_item',
+  ticketCharge: 'autotask_preview_ticket_charge',
+};
+
+/** Every argument each record create tool accepts. Kept in step with the schemas by a test. */
+export const RECORD_ARG_KEYS: Record<RecordKind, readonly string[]> = {
+  opportunity: [
+    'title', 'companyID', 'ownerResourceId', 'status', 'stage', 'projectedCloseDate', 'startDate', 'probability',
+    'amount', 'cost', 'useQuoteTotals', 'totalAmountMonths', 'contactId', 'description', 'opportunityCategoryID',
+  ],
+  quote: ['name', 'description', 'companyID', 'contactId', 'opportunityId', 'effectiveDate', 'expirationDate'],
+  quoteItem: [
+    'quoteId', 'name', 'description', 'quantity', 'unitPrice', 'unitCost', 'unitDiscount', 'lineDiscount',
+    'percentageDiscount', 'isOptional', 'serviceID', 'productID', 'serviceBundleID', 'sortOrderID', 'quoteItemType',
+    'periodType',
+  ],
+  project: [
+    'companyID', 'projectName', 'description', 'status', 'startDate', 'endDate', 'projectLeadResourceID',
+    'estimatedHours', 'projectType',
+  ],
+  phase: ['projectID', 'title', 'description', 'startDate', 'dueDate', 'estimatedHours'],
+  task: [
+    'projectID', 'title', 'description', 'status', 'assignedResourceID', 'estimatedHours', 'taskType',
+    'startDateTime', 'endDateTime',
+  ],
+  contract: [
+    'companyID', 'contractName', 'contractType', 'contractCategory', 'startDate', 'endDate', 'contactID',
+    'contractNumber', 'contractPeriodType', 'description', 'estimatedCost', 'estimatedHours', 'estimatedRevenue',
+    'setupFee', 'overageBillingRate', 'serviceLevelAgreementID', 'purchaseOrderNumber', 'opportunityID',
+    'billingPreference', 'billToCompanyID', 'billToCompanyContactID', 'exclusionContractID', 'isDefaultContract',
+    'internalCurrencySetupFee', 'internalCurrencyOverageBillingRate', 'organizationalLevelAssociationID',
+    'contractExclusionSetID', 'renewedContractID', 'setupFeeBillingCodeID', 'status',
+    'timeReportingRequiresStartAndStopTimes',
+  ],
+  contractService: [
+    'contractID', 'serviceID', 'unitPrice', 'unitCost', 'quoteItemID', 'internalCurrencyUnitPrice', 'adjustedPrice',
+    'invoiceDescription',
+  ],
+  serviceCall: ['description', 'status', 'startDateTime', 'endDateTime', 'companyID', 'companyLocationID', 'complete'],
+  expenseReport: ['name', 'description', 'submitterId', 'weekEndingDate'],
+  expenseItem: [
+    'expenseReportId', 'description', 'expenseDate', 'expenseCategory', 'amount', 'companyID', 'haveReceipt',
+    'isBillableToCompany', 'isReimbursable', 'paymentType',
+  ],
+  ticketCharge: [
+    'ticketID', 'name', 'description', 'chargeType', 'unitQuantity', 'unitPrice', 'unitCost', 'datePurchased',
+    'productID', 'billingCodeID', 'billableToAccount', 'status',
+  ],
+};
+
+/** The arguments each record create tool's schema requires: [key, label]. Confirm stays disabled while one is missing. */
+export const RECORD_REQUIRED: Record<RecordKind, ReadonlyArray<readonly [key: string, label: string]>> = {
+  opportunity: [
+    ['title', 'A title'], ['companyID', 'A company'], ['ownerResourceId', 'An owner'], ['status', 'A status'],
+    ['stage', 'A stage'], ['projectedCloseDate', 'A projected close date'], ['startDate', 'A start date'],
+  ],
+  quote: [['companyID', 'A company']],
+  quoteItem: [['quoteId', 'A quote'], ['quantity', 'A quantity']],
+  project: [['companyID', 'A company'], ['projectName', 'A project name'], ['status', 'A status'], ['projectType', 'A project type']],
+  phase: [['projectID', 'A project'], ['title', 'A title']],
+  task: [['projectID', 'A project'], ['title', 'A title'], ['status', 'A status']],
+  contract: [
+    ['companyID', 'A company'], ['contractName', 'A contract name'], ['contractType', 'A contract type'],
+    ['contractCategory', 'A contract category'], ['startDate', 'A start date'], ['endDate', 'An end date'],
+  ],
+  contractService: [['contractID', 'A contract'], ['serviceID', 'A service'], ['unitPrice', 'A unit price']],
+  serviceCall: [['description', 'A description'], ['startDateTime', 'A start date and time'], ['endDateTime', 'An end date and time']],
+  expenseReport: [['name', 'A name'], ['submitterId', 'A submitter'], ['weekEndingDate', 'A week ending date']],
+  expenseItem: [
+    ['expenseReportId', 'An expense report'], ['description', 'A description'], ['expenseDate', 'An expense date'],
+    ['expenseCategory', 'An expense category'], ['amount', 'An amount'],
+  ],
+  ticketCharge: [['ticketID', 'A ticket'], ['name', 'A name'], ['chargeType', 'A charge type']],
+};
+
+/** What each record kind is called in the card heading and success line. */
+export const RECORD_NOUNS: Record<RecordKind, string> = {
+  opportunity: 'opportunity', quote: 'quote', quoteItem: 'quote item', project: 'project', phase: 'phase',
+  task: 'task', contract: 'contract', contractService: 'contract service', serviceCall: 'service call',
+  expenseReport: 'expense report', expenseItem: 'expense item', ticketCharge: 'ticket charge',
+};
+
+/** The argument that names the record, for the success line. Kinds without one are reported by id. */
+export const RECORD_TITLE_KEY: Partial<Record<RecordKind, string>> = {
+  opportunity: 'title', quote: 'name', quoteItem: 'name', project: 'projectName', phase: 'title', task: 'title',
+  contract: 'contractName', expenseReport: 'name', ticketCharge: 'name', serviceCall: 'description',
+};
+
+export const RECORD_KINDS = Object.keys(RECORD_ARG_KEYS) as RecordKind[];
+
+export function isRecordKind(kind: string): kind is RecordKind {
+  return Object.prototype.hasOwnProperty.call(RECORD_ARG_KEYS, kind);
+}
+
+/** "Opportunity created: Example deal (ID 12)." for a record kind. */
+export function describeRecordCreated(kind: RecordKind, id: number, payload: Record<string, unknown>): string {
+  const noun = RECORD_NOUNS[kind];
+  const key = RECORD_TITLE_KEY[kind];
+  const value = key ? payload[key] : undefined;
+  const title = typeof value === 'string' && value !== '' ? `: ${value.slice(0, 80)}` : '';
+  return `${noun.charAt(0).toUpperCase()}${noun.slice(1)} created${title} (ID ${id}).`;
+}
 
 /** Every argument autotask_create_company accepts. Kept in step with its schema by a test. */
 export const COMPANY_ARG_KEYS: readonly string[] = [
@@ -35,7 +167,11 @@ export const CONFIGURATION_ITEM_ARG_KEYS: readonly string[] = [
 ];
 
 /** The kinds whose card has no editable inputs: change them in the chat and preview again. */
-export const READ_ONLY_KINDS: readonly ConfirmKind[] = ['company', 'contact', 'configurationItem'];
+export const READ_ONLY_KINDS: readonly ConfirmKind[] = [
+  'company', 'contact', 'configurationItem',
+  'opportunity', 'quote', 'quoteItem', 'project', 'phase', 'task', 'contract', 'contractService', 'serviceCall',
+  'expenseReport', 'expenseItem', 'ticketCharge',
+];
 
 /** Every argument autotask_create_ticket accepts. Kept in step with its schema by a test. */
 export const TICKET_ARG_KEYS: readonly string[] = [
@@ -298,6 +434,8 @@ export function buildConfirmPayload(
       return pick(draftArgs, CONTACT_ARG_KEYS);
     case 'configurationItem':
       return pick(draftArgs, CONFIGURATION_ITEM_ARG_KEYS);
+    default:
+      return pick(draftArgs, RECORD_ARG_KEYS[kind]);
   }
 }
 
@@ -330,6 +468,13 @@ export function blockingProblems(
     }
     if (blank(payload.referenceTitle)) problems.push('A reference title is required.');
     if (!present(payload.configurationItemType)) problems.push('A configuration item type is required.');
+    return problems;
+  }
+  if (isRecordKind(kind)) {
+    for (const [key, label] of RECORD_REQUIRED[kind]) {
+      const v = payload[key];
+      if (!present(v) || (typeof v === 'string' && v.trim() === '')) problems.push(`${label} is required.`);
+    }
     return problems;
   }
   if (kind === 'ticket') {
@@ -422,6 +567,8 @@ export const EDITABLE_KEYS: Record<ConfirmKind, readonly string[]> = {
   company: [],
   contact: [],
   configurationItem: [],
+  opportunity: [], quote: [], quoteItem: [], project: [], phase: [], task: [], contract: [], contractService: [],
+  serviceCall: [], expenseReport: [], expenseItem: [], ticketCharge: [],
 };
 
 export interface OtherFieldRow {
@@ -450,4 +597,24 @@ export function otherFieldRows(
   return Object.keys(payload)
     .filter((k) => !covered.has(k))
     .map((k) => ({ label: k, value: displayValue(payload[k]) }));
+}
+
+/**
+ * The service call create payload as Autotask names it: the tool's boolean
+ * `complete` is Autotask's `isComplete` (a short, 1 or 0). Autotask has no
+ * `complete` field.
+ */
+export function serviceCallCreatePayload(args: Record<string, any>): Record<string, any> {
+  const { complete, ...rest } = args;
+  return complete === undefined || complete === null ? rest : { ...rest, isComplete: complete === true || complete === 1 ? 1 : 0 };
+}
+
+/**
+ * The ticket charge create payload as Autotask names it: the tool's
+ * `billableToAccount` is Autotask's `isBillableToCompany`. Neither
+ * `billableToAccount` nor `isBillableToAccount` exists on TicketCharges.
+ */
+export function ticketChargeCreatePayload(args: Record<string, any>): Record<string, any> {
+  const { billableToAccount, ...rest } = args;
+  return billableToAccount === undefined || billableToAccount === null ? rest : { ...rest, isBillableToCompany: billableToAccount };
 }

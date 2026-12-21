@@ -43,6 +43,20 @@ describe('MCP Apps ticket card', () => {
       const confirmCardTools = [
         'autotask_preview_ticket', 'autotask_preview_time_entry', 'autotask_preview_company',
         'autotask_preview_contact', 'autotask_preview_configuration_item',
+        ...[
+          'autotask_preview_opportunity',
+          'autotask_preview_quote',
+          'autotask_preview_quote_item',
+          'autotask_preview_project',
+          'autotask_preview_phase',
+          'autotask_preview_task',
+          'autotask_preview_contract',
+          'autotask_preview_contract_service',
+          'autotask_preview_service_call',
+          'autotask_preview_expense_report',
+          'autotask_preview_expense_item',
+          'autotask_preview_ticket_charge',
+        ],
       ];
       const others = TOOL_DEFINITIONS.filter(
         (t) => t._meta && !RENDERABLE_TOOLS.includes(t.name) && !confirmCardTools.includes(t.name),

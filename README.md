@@ -7,7 +7,7 @@
 
 **Give your AI assistant direct access to Autotask.** Search tickets, create time entries, look up companies, manage projects — all through natural language. No more copy-pasting between browser tabs and chat windows.
 
-This is a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that connects Claude (or any MCP-compatible AI) to your Autotask PSA environment. Your AI assistant gets 120 tools covering the operations MSP teams use daily: ticket triage, time logging, company lookups, project management, billing review, and more.
+This is a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that connects Claude (or any MCP-compatible AI) to your Autotask PSA environment. Your AI assistant gets 132 tools covering the operations MSP teams use daily: ticket triage, time logging, company lookups, project management, billing review, and more.
 
 If you run an MSP on Autotask and you're tired of the context-switching tax, this is for you.
 
@@ -56,7 +56,7 @@ See [Installation](#installation) for Docker and from-source methods.
 
 - **🔌 MCP Protocol Compliance**: Full support for MCP resources and tools
 - **🎴 Interactive Ticket Card (MCP Apps)**: `autotask_get_ticket_details` renders as an interactive card in MCP Apps hosts (Claude Desktop/web) with an in-card "Add note" round-trip; neutral theme by default, brandable via `MCP_BRAND_*` env vars. In every host, the text the assistant reads carries the full ticket: description, contact, linked configuration item, custom fields (UDFs), recent notes and the complete record as JSON
-- **🛠️ Comprehensive API Coverage**: 120 tools spanning companies, contacts, tickets, projects, billing items, time entries, notes, attachments, and more
+- **🛠️ Comprehensive API Coverage**: 132 tools spanning companies, contacts, tickets, projects, billing items, time entries, notes, attachments, and more
 - **🔍 Advanced Search**: Powerful search capabilities with filters across all entities
 - **📝 CRUD Operations**: Create, read, update operations for core Autotask entities
 - **🔄 ID-to-Name Mapping**: Automatic resolution of company and resource IDs to human-readable names
@@ -423,7 +423,7 @@ Resources provide read-only access to Autotask data:
 
 ### Tools
 
-The server provides 120 tools for interacting with Autotask:
+The server provides 132 tools for interacting with Autotask:
 
 #### Company Operations
 - `autotask_search_companies` - Search companies with filters
@@ -488,6 +488,18 @@ The server provides 120 tools for interacting with Autotask:
 
 #### Configuration Items
 - `autotask_search_configuration_items` - Search configuration items (assets)
+- `autotask_preview_opportunity` - Preview a new sales opportunity (read-only, writes nothing): checks Autotask's required fields and picklist values, resolves company, contact and owner, confirmation card
+- `autotask_preview_quote` - Preview a new quote (read-only, writes nothing): checks Autotask's required fields and picklist values, resolves company, contact and opportunity, confirmation card
+- `autotask_preview_quote_item` - Preview a quote line item (read-only, writes nothing): checks Autotask's required fields and picklist values, resolves the quote and the service, product or bundle; warns on none or several references, confirmation card
+- `autotask_preview_project` - Preview a new project (read-only, writes nothing): checks Autotask's required fields and picklist values, resolves company and project lead, confirmation card
+- `autotask_preview_phase` - Preview a project phase (read-only, writes nothing): checks Autotask's required fields and picklist values, resolves the project, confirmation card
+- `autotask_preview_task` - Preview a project task (read-only, writes nothing): checks Autotask's required fields and picklist values, resolves the project and assignee, confirmation card
+- `autotask_preview_contract` - Preview a new contract (read-only, writes nothing): checks Autotask's required fields and picklist values, resolves company, contacts and linked contracts, confirmation card
+- `autotask_preview_contract_service` - Preview a contract service line (read-only, writes nothing): checks Autotask's required fields and picklist values, resolves the contract and service, confirmation card
+- `autotask_preview_service_call` - Preview a service call (read-only, writes nothing): checks Autotask's required fields and picklist values, resolves company and location; flags an end before the start, confirmation card
+- `autotask_preview_expense_report` - Preview an expense report (read-only, writes nothing): checks Autotask's required fields and picklist values, resolves the submitter, confirmation card
+- `autotask_preview_expense_item` - Preview an expense item (read-only, writes nothing): checks Autotask's required fields and picklist values, resolves the report and company; warns when no company is given, confirmation card
+- `autotask_preview_ticket_charge` - Preview a ticket charge (read-only, writes nothing): checks Autotask's required fields and picklist values, resolves the ticket and product, confirmation card
 - `autotask_preview_configuration_item` - Preview a new configuration item (read-only, writes nothing): resolves company, product, type, category and location, checks required fields, warns on a duplicate serial number for the company, confirmation card
 - `autotask_create_configuration_item` - Create a configuration item. `companyID`, `productID`, `referenceTitle` and `configurationItemType` are required; there is no default product (search products by model code, `manufacturerProductName`). A serial number already on an active configuration item for the same company is refused unless `allowDuplicateSerial` is true
 - `autotask_update_configuration_item` - Update a configuration item (`referenceTitle`, `serialNumber`, `referenceNumber`, `isActive`, `installDate`, `companyLocationID`, `configurationItemCategoryID`, `notes`, `warrantyExpirationDate`, `productID`). Sends only the named fields as a PATCH (never a PUT, which would blank the rest) and returns before and after values

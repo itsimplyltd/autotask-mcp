@@ -19,6 +19,9 @@ import {
   CONFIGURATION_ITEM_ARG_KEYS,
   CONTACT_ARG_KEYS,
   EDITABLE_KEYS,
+  READ_ONLY_KINDS,
+  RECORD_NOUNS,
+  isRecordKind,
   TICKET_ARG_KEYS,
   TIME_ENTRY_ARG_KEYS,
   blockingProblems,
@@ -145,7 +148,7 @@ function labelFor(options: ConfirmOption[], id: unknown): string | undefined {
  * cached field metadata first (it still lists inactive values), then the picklist
  * cache. undefined when neither knows the value.
  */
-async function pickLabel(deps: DraftDeps, entity: string, field: string, value: unknown): Promise<string | undefined> {
+export async function pickLabel(deps: DraftDeps, entity: string, field: string, value: unknown): Promise<string | undefined> {
   if (value === undefined || value === null) return undefined;
   const find = (vals: Array<{ value: unknown; label?: string }> | undefined) =>
     vals?.find((v) => String(v.value) === String(value))?.label;
@@ -167,7 +170,7 @@ async function pickLabel(deps: DraftDeps, entity: string, field: string, value: 
   return undefined;
 }
 
-async function safely<T>(fn: () => Promise<T>, logger: Logger, what: string): Promise<T | undefined> {
+export async function safely<T>(fn: () => Promise<T>, logger: Logger, what: string): Promise<T | undefined> {
   try {
     return await fn();
   } catch (error) {
@@ -176,7 +179,7 @@ async function safely<T>(fn: () => Promise<T>, logger: Logger, what: string): Pr
   }
 }
 
-function personName(p: { firstName?: string; lastName?: string } | null | undefined): string | undefined {
+export function personName(p: { firstName?: string; lastName?: string } | null | undefined): string | undefined {
   if (!p) return undefined;
   const name = [p.firstName, p.lastName].filter(Boolean).join(' ').trim();
   return name || undefined;
@@ -675,7 +678,7 @@ async function statusIsComplete(
 // required-fields check and looks for an existing record that would duplicate it.
 // ---------------------------------------------------------------------------
 
-const pickKeys = (input: Record<string, any>, keys: readonly string[]): Record<string, unknown> => {
+export const pickKeys = (input: Record<string, any>, keys: readonly string[]): Record<string, unknown> => {
   const out: Record<string, unknown> = {};
   for (const k of keys) if (input[k] !== undefined && input[k] !== null) out[k] = input[k];
   return out;
@@ -683,8 +686,8 @@ const pickKeys = (input: Record<string, any>, keys: readonly string[]): Record<s
 
 const norm = (v: unknown): string => String(v ?? '').trim().toLowerCase();
 
-function finishReadOnlyDraft(
-  kind: 'company' | 'contact' | 'configurationItem',
+export function finishReadOnlyDraft(
+  kind: ConfirmKind,
   heading: string,
   args: Record<string, unknown>,
   rows: ConfirmRow[],
@@ -893,7 +896,7 @@ export function formatPreviewText(draft: ConfirmDraft): string {
   if (fieldLines.length > 0) {
     lines.push(
       '',
-      `CONFIRM WILL FAIL: Autotask would reject this ${draft.kind === 'timeEntry' ? 'time entry' : draft.kind === 'configurationItem' ? 'configuration item' : draft.kind} until these are fixed:`,
+      `CONFIRM WILL FAIL: Autotask would reject this ${isRecordKind(draft.kind) ? RECORD_NOUNS[draft.kind] : draft.kind === 'timeEntry' ? 'time entry' : draft.kind === 'configurationItem' ? 'configuration item' : draft.kind} until these are fixed:`,
     );
     for (const l of fieldLines) lines.push(`- ${l}`);
     lines.push('');
@@ -901,7 +904,7 @@ export function formatPreviewText(draft: ConfirmDraft): string {
   for (const row of card.rows) lines.push(`${row.label}: ${row.value}`);
 
   const a = draft.args;
-  if (draft.kind === 'company' || draft.kind === 'contact' || draft.kind === 'configurationItem') {
+  if (READ_ONLY_KINDS.includes(draft.kind)) {
     const shown = new Set(card.rows.flatMap((r) => r.keys));
     for (const [k, v] of Object.entries(a)) if (!shown.has(k)) lines.push(`${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`);
   } else if (draft.kind === 'ticket') {
