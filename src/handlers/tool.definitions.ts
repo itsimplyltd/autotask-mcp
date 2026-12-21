@@ -828,7 +828,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_create_ticket_charge',
-    description: 'Create charge on ticket for materials, costs, or expenses.',
+    description: 'Create charge on ticket for materials, costs, or expenses. Preview it with autotask_preview_ticket_charge first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1194,7 +1194,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_create_project',
-    description: 'Create a new project in Autotask',
+    description: 'Create a new project in Autotask Preview it with autotask_preview_project first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1955,7 +1955,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_create_expense_report',
-    description: 'Create a new expense report',
+    description: 'Create a new expense report Preview it with autotask_preview_expense_report first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1983,7 +1983,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   // Expense Item tools
   {
     name: 'autotask_create_expense_item',
-    description: 'Create an expense item on an existing expense report',
+    description: 'Create an expense item on an existing expense report Preview it with autotask_preview_expense_item first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -2063,7 +2063,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_create_quote',
-    description: 'Create a new quote',
+    description: 'Create a new quote Preview it with autotask_preview_quote first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -2158,7 +2158,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
 
   {
     name: 'autotask_create_opportunity',
-    description: 'Create a new sales opportunity in Autotask',
+    description: 'Create a new sales opportunity in Autotask Preview it with autotask_preview_opportunity first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -2544,7 +2544,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_create_quote_item',
-    description: 'Create a line item on a quote. Set exactly ONE item reference (serviceID, productID, or serviceBundleID). Required: quoteId, quantity. Defaults: unitDiscount=0, lineDiscount=0, percentageDiscount=0, isOptional=false.',
+    description: 'Create a line item on a quote. Set exactly ONE item reference (serviceID, productID, or serviceBundleID). Required: quoteId, quantity. Defaults: unitDiscount=0, lineDiscount=0, percentageDiscount=0, isOptional=false. Preview it with autotask_preview_quote_item first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -3134,7 +3134,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_create_task',
-    description: 'Create a new task in Autotask',
+    description: 'Create a new task in Autotask Preview it with autotask_preview_task first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -3208,7 +3208,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_create_phase',
-    description: 'Create a new phase in an Autotask project',
+    description: 'Create a new phase in an Autotask project Preview it with autotask_preview_phase first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -3654,7 +3654,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_create_service_call',
-    description: 'Create a new service call in Autotask. Service calls are used to schedule and plan work on tickets.',
+    description: 'Create a new service call in Autotask. Service calls are used to schedule and plan work on tickets. Preview it with autotask_preview_service_call first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -3904,7 +3904,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   // Contracts (write) and ContractServices CRUD
   {
     name: 'autotask_create_contract',
-    description: 'Create a new Contract in Autotask. Field names match the Autotask REST API exactly. status: 1=In Effect, 0=Inactive. Dates are ISO format (YYYY-MM-DD).',
+    description: 'Create a new Contract in Autotask. Field names match the Autotask REST API exactly. status: 1=In Effect, 0=Inactive. Dates are ISO format (YYYY-MM-DD). Preview it with autotask_preview_contract first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: CONTRACT_SHELL_PROPERTIES,
@@ -3976,7 +3976,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_create_contract_service',
-    description: 'Add a ContractService (service line item) to an existing Contract.',
+    description: 'Add a ContractService (service line item) to an existing Contract. Preview it with autotask_preview_contract_service first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -4092,6 +4092,78 @@ TOOL_DEFINITIONS.push(
     'Preview a new configuration item without creating it. Takes the same arguments as autotask_create_configuration_item, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), resolves company, product, type, category and location to names, warns if an active configuration item with the same serial number exists for the company, and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_configuration_item.',
     [],
   ),
+  previewTool(
+    'autotask_create_opportunity',
+    'autotask_preview_opportunity',
+    'Preview a new sales opportunity without creating it. Resolves company, contact and owner to names and shows the stage and status by name. Takes the same arguments as autotask_create_opportunity, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_opportunity.',
+    [],
+  ),
+  previewTool(
+    'autotask_create_quote',
+    'autotask_preview_quote',
+    'Preview a new quote without creating it. Resolves company, contact and opportunity to names. The bill-to, ship-to and sold-to locations are filled from the company\'s first location when the quote is created. Takes the same arguments as autotask_create_quote, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_quote.',
+    [],
+  ),
+  previewTool(
+    'autotask_create_quote_item',
+    'autotask_preview_quote_item',
+    'Preview a new quote line item without creating it. Resolves the quote and the service, product or service bundle to names, and warns if more than one reference is set or none is. Takes the same arguments as autotask_create_quote_item, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_quote_item.',
+    [],
+  ),
+  previewTool(
+    'autotask_create_project',
+    'autotask_preview_project',
+    'Preview a new project without creating it. Resolves company and project lead to names and shows status and type by name. Takes the same arguments as autotask_create_project, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_project.',
+    [],
+  ),
+  previewTool(
+    'autotask_create_phase',
+    'autotask_preview_phase',
+    'Preview a new project phase without creating it. Resolves the project to its name. Takes the same arguments as autotask_create_phase, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_phase.',
+    [],
+  ),
+  previewTool(
+    'autotask_create_task',
+    'autotask_preview_task',
+    'Preview a new project task without creating it. Resolves the project and assigned resource to names and shows status and task type by name. Takes the same arguments as autotask_create_task, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_task.',
+    [],
+  ),
+  previewTool(
+    'autotask_create_contract',
+    'autotask_preview_contract',
+    'Preview a new contract without creating it. Resolves company, contacts and linked contracts to names and shows type, category and period by name. Takes the same arguments as autotask_create_contract, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_contract.',
+    [],
+  ),
+  previewTool(
+    'autotask_create_contract_service',
+    'autotask_preview_contract_service',
+    'Preview a service line on a contract without creating it. Resolves the contract and the service to names. Takes the same arguments as autotask_create_contract_service, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_contract_service.',
+    [],
+  ),
+  previewTool(
+    'autotask_create_service_call',
+    'autotask_preview_service_call',
+    'Preview a new service call without creating it. Resolves company and location to names and flags an end before the start. Takes the same arguments as autotask_create_service_call, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_service_call.',
+    [],
+  ),
+  previewTool(
+    'autotask_create_expense_report',
+    'autotask_preview_expense_report',
+    'Preview a new expense report without creating it. Resolves the submitter to a name. Takes the same arguments as autotask_create_expense_report, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_expense_report.',
+    [],
+  ),
+  previewTool(
+    'autotask_create_expense_item',
+    'autotask_preview_expense_item',
+    'Preview a new expense item on an expense report without creating it. Resolves the expense report and company to names and shows category and payment type by name. Warns when no company is given (the item is then recorded as internal). Takes the same arguments as autotask_create_expense_item, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_expense_item.',
+    [],
+  ),
+  previewTool(
+    'autotask_create_ticket_charge',
+    'autotask_preview_ticket_charge',
+    'Preview a new ticket charge without creating it. Resolves the ticket and product to names and shows the charge type by name. Takes the same arguments as autotask_create_ticket_charge, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_ticket_charge.',
+    [],
+  ),
 );
 
 export const TOOL_CATEGORIES: Record<string, { description: string; tools: string[] }> = {
@@ -4109,19 +4181,19 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   tickets: {
     description: 'Search, create, update tickets and manage ticket notes, attachments, charges, checklist items, and audit history',
-    tools: ['autotask_search_tickets', 'autotask_get_ticket_details', 'autotask_preview_ticket', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_search_ticket_checklist_items', 'autotask_create_ticket_checklist_item', 'autotask_update_ticket_checklist_item', 'autotask_delete_ticket_checklist_item']
+    tools: ['autotask_search_tickets', 'autotask_get_ticket_details', 'autotask_preview_ticket', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_preview_ticket_charge', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_search_ticket_checklist_items', 'autotask_create_ticket_checklist_item', 'autotask_update_ticket_checklist_item', 'autotask_delete_ticket_checklist_item']
   },
   projects: {
-    description: 'Search, create, and update projects, tasks, phases, and project notes',
-    tools: ['autotask_search_projects', 'autotask_create_project', 'autotask_update_project', 'autotask_search_tasks', 'autotask_create_task', 'autotask_list_phases', 'autotask_create_phase', 'autotask_get_project_note', 'autotask_search_project_notes', 'autotask_create_project_note', 'autotask_update_project_note']
+    description: 'Search, preview, create, and update projects, tasks, phases, and project notes',
+    tools: ['autotask_search_projects', 'autotask_preview_project', 'autotask_create_project', 'autotask_update_project', 'autotask_search_tasks', 'autotask_preview_task', 'autotask_create_task', 'autotask_list_phases', 'autotask_preview_phase', 'autotask_create_phase', 'autotask_get_project_note', 'autotask_search_project_notes', 'autotask_create_project_note', 'autotask_update_project_note']
   },
   time_and_billing: {
     description: 'Time entries, billing items, and expense management',
-    tools: ['autotask_preview_time_entry', 'autotask_create_time_entry', 'autotask_update_time_entry', 'autotask_search_time_entries', 'autotask_search_billing_items', 'autotask_get_billing_item', 'autotask_search_billing_item_approval_levels', 'autotask_get_expense_report', 'autotask_search_expense_reports', 'autotask_create_expense_report', 'autotask_create_expense_item']
+    tools: ['autotask_preview_time_entry', 'autotask_create_time_entry', 'autotask_update_time_entry', 'autotask_search_time_entries', 'autotask_search_billing_items', 'autotask_get_billing_item', 'autotask_search_billing_item_approval_levels', 'autotask_get_expense_report', 'autotask_search_expense_reports', 'autotask_preview_expense_report', 'autotask_create_expense_report', 'autotask_preview_expense_item', 'autotask_create_expense_item']
   },
   financial: {
     description: 'Quotes, quote items, opportunities, invoices, and contracts',
-    tools: ['autotask_get_quote', 'autotask_search_quotes', 'autotask_create_quote', 'autotask_get_quote_item', 'autotask_search_quote_items', 'autotask_create_quote_item', 'autotask_update_quote_item', 'autotask_delete_quote_item', 'autotask_get_opportunity', 'autotask_search_opportunities', 'autotask_create_opportunity', 'autotask_update_opportunity', 'autotask_search_invoices', 'autotask_get_invoice_details', 'autotask_search_contracts', 'autotask_get_contract', 'autotask_list_expiring_contracts', 'autotask_search_contract_services', 'autotask_search_contract_service_units', 'autotask_search_contract_service_bundles', 'autotask_search_contract_service_bundle_units', 'autotask_get_contract_recurring_lines', 'autotask_create_contract', 'autotask_create_contracts_bulk', 'autotask_update_contract', 'autotask_create_contract_service', 'autotask_update_contract_service']
+    tools: ['autotask_get_quote', 'autotask_search_quotes', 'autotask_preview_quote', 'autotask_create_quote', 'autotask_get_quote_item', 'autotask_search_quote_items', 'autotask_preview_quote_item', 'autotask_create_quote_item', 'autotask_update_quote_item', 'autotask_delete_quote_item', 'autotask_get_opportunity', 'autotask_search_opportunities', 'autotask_preview_opportunity', 'autotask_create_opportunity', 'autotask_update_opportunity', 'autotask_search_invoices', 'autotask_get_invoice_details', 'autotask_search_contracts', 'autotask_get_contract', 'autotask_list_expiring_contracts', 'autotask_search_contract_services', 'autotask_search_contract_service_units', 'autotask_search_contract_service_bundles', 'autotask_search_contract_service_bundle_units', 'autotask_get_contract_recurring_lines', 'autotask_preview_contract', 'autotask_create_contract', 'autotask_create_contracts_bulk', 'autotask_update_contract', 'autotask_preview_contract_service', 'autotask_create_contract_service', 'autotask_update_contract_service']
   },
   products_and_services: {
     description: 'Products, services, and service bundles catalog',
@@ -4141,6 +4213,6 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   service_calls: {
     description: 'Service call dispatching, ticket linking, and resource assignments',
-    tools: ['autotask_search_service_calls', 'autotask_get_service_call', 'autotask_create_service_call', 'autotask_update_service_call', 'autotask_delete_service_call', 'autotask_search_service_call_tickets', 'autotask_create_service_call_ticket', 'autotask_delete_service_call_ticket', 'autotask_search_service_call_ticket_resources', 'autotask_create_service_call_ticket_resource', 'autotask_delete_service_call_ticket_resource']
+    tools: ['autotask_search_service_calls', 'autotask_get_service_call', 'autotask_preview_service_call', 'autotask_create_service_call', 'autotask_update_service_call', 'autotask_delete_service_call', 'autotask_search_service_call_tickets', 'autotask_create_service_call_ticket', 'autotask_delete_service_call_ticket', 'autotask_search_service_call_ticket_resources', 'autotask_create_service_call_ticket_resource', 'autotask_delete_service_call_ticket_resource']
   }
 };

@@ -17,6 +17,8 @@ import { App } from "@modelcontextprotocol/ext-apps";
 import {
   CREATE_TOOL_FOR_KIND,
   READ_ONLY_KINDS,
+  describeRecordCreated,
+  isRecordKind,
   blockingProblems,
   buildConfirmPayload,
   endTimeAfter,
@@ -414,6 +416,7 @@ async function describeResult(kind: ConfirmKind, id: number, payload: Record<str
   if (kind === "company") return `Company created: ${str(payload.companyName)} (ID ${id}).`;
   if (kind === "contact") return `Contact created: ${str(payload.firstName)} ${str(payload.lastName)} (ID ${id}).`;
   if (kind === "configurationItem") return `Configuration item created: ${str(payload.referenceTitle)} (ID ${id}).`;
+  if (isRecordKind(kind)) return describeRecordCreated(kind, id, payload);
   // The create tool returns only the new id; read the ticket back for its number.
   try {
     // The ticket number comes from the ticket card in the result's _meta

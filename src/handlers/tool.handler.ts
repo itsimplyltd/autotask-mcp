@@ -25,7 +25,8 @@ import { RequiredFieldsChecker, describeFieldCheck } from '../utils/required-fie
 import { vendorStatus } from '../utils/vendor-error.js';
 import { buildTicketSearchParams } from './intent-router.js';
 import { markUntrustedContent } from '../utils/untrusted-content.js';
-import { CONFIGURATION_ITEM_ARG_KEYS, normaliseDateTime } from './confirm-payload.js';
+import { CONFIGURATION_ITEM_ARG_KEYS, PREVIEW_TOOL_FOR_KIND, RECORD_KINDS, normaliseDateTime } from './confirm-payload.js';
+import { buildRecordDraft } from './record-previews.js';
 import { validateToolArguments } from '../utils/arg-validation.js';
 
 // Deprecated arguments that a handler rejects with its own, more helpful
@@ -209,6 +210,18 @@ const PREVIEW_TOOLS = new Set([
   'autotask_preview_company',
   'autotask_preview_contact',
   'autotask_preview_configuration_item',
+  'autotask_preview_opportunity',
+  'autotask_preview_quote',
+  'autotask_preview_quote_item',
+  'autotask_preview_project',
+  'autotask_preview_phase',
+  'autotask_preview_task',
+  'autotask_preview_contract',
+  'autotask_preview_contract_service',
+  'autotask_preview_service_call',
+  'autotask_preview_expense_report',
+  'autotask_preview_expense_item',
+  'autotask_preview_ticket_charge',
 ]);
 
 /** The four always-listed discovery/dispatch tools; never returned by keyword search or category listings. */
@@ -232,6 +245,18 @@ const CARD_CALLED_TOOLS = new Set([
   'autotask_create_company',
   'autotask_create_contact',
   'autotask_create_configuration_item',
+  'autotask_create_opportunity',
+  'autotask_create_quote',
+  'autotask_create_quote_item',
+  'autotask_create_project',
+  'autotask_create_phase',
+  'autotask_create_task',
+  'autotask_create_contract',
+  'autotask_create_contract_service',
+  'autotask_create_service_call',
+  'autotask_create_expense_report',
+  'autotask_create_expense_item',
+  'autotask_create_ticket_charge',
 ]);
 
 /** The fields autotask_update_configuration_item may change. Everything else is refused. */
@@ -1310,6 +1335,13 @@ export class AutotaskToolHandler {
         });
         return { result: draft, message: 'Configuration item draft prepared. Nothing has been created.' };
       }],
+      // The record previews (opportunity, quote, project, ... ticket charge) share one builder.
+      ...RECORD_KINDS.map((kind): [string, H] => [PREVIEW_TOOL_FOR_KIND[kind], async (a) => {
+        const draft = await buildRecordDraft(kind, a, {
+          service: s, picklists: this.picklistCache, logger: this.logger, requiredFields: this.requiredFields,
+        });
+        return { result: draft, message: `${draft._card.heading.replace(/^Create /, '')} draft prepared. Nothing has been created.` };
+      }]),
       ['autotask_update_ticket', async (a) => {
         const { ticketId, ...rest } = a;
         const payload = buildTicketPayload(rest);
