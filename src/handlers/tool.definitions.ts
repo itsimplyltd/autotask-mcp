@@ -120,7 +120,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_create_company',
-    description: 'Create new company record',
+    description: 'Create new company record (preview it with autotask_preview_company first; the user confirms on the card)',
     inputSchema: {
       type: 'object',
       properties: {
@@ -388,7 +388,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_create_contact',
-    description: 'Create new contact record',
+    description: 'Create new contact record (preview it with autotask_preview_contact first; the user confirms on the card)',
     inputSchema: {
       type: 'object',
       properties: {
@@ -2734,6 +2734,104 @@ export const TOOL_DEFINITIONS: McpTool[] = [
       required: []
     }
   },
+  {
+    name: 'autotask_create_configuration_item',
+    description: 'Create a configuration item (asset/device) for a company. There is no default product: search products by the model code (manufacturerProductName) with autotask_search_products to find productID. Refuses a serialNumber already on an active configuration item for the same company unless allowDuplicateSerial is true. Preview with autotask_preview_configuration_item first; the user confirms on the card.',
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        companyID: {
+          type: 'number',
+          description: 'Company ID that owns the configuration item'
+        },
+        productID: {
+          type: 'number',
+          description: 'Product ID (the catalog product for this device). No default: search products by the model code (manufacturerProductName).'
+        },
+        referenceTitle: {
+          type: 'string',
+          description: 'Name of the configuration item'
+        },
+        configurationItemType: {
+          type: 'number',
+          description: 'Configuration item type (numeric picklist value; see autotask_get_field_info for ConfigurationItems)'
+        },
+        isActive: {
+          type: 'boolean',
+          description: 'Whether the configuration item is active (default true)'
+        },
+        serialNumber: {
+          type: 'string',
+          description: 'Serial number'
+        },
+        referenceNumber: {
+          type: 'string',
+          description: 'Reference number'
+        },
+        installDate: {
+          type: 'string',
+          description: 'Install date (ISO 8601)'
+        },
+        companyLocationID: {
+          type: 'number',
+          description: 'Company location ID'
+        },
+        configurationItemCategoryID: {
+          type: 'number',
+          description: 'Configuration item category ID'
+        },
+        notes: {
+          type: 'string',
+          description: 'Notes'
+        },
+        warrantyExpirationDate: {
+          type: 'string',
+          description: 'Warranty expiration date (ISO 8601)'
+        },
+        allowDuplicateSerial: {
+          type: 'boolean',
+          description: 'Create even if the serial number already exists on an active configuration item for this company (default false)'
+        }
+      },
+      required: ['companyID', 'productID', 'referenceTitle', 'configurationItemType']
+    }
+  },
+  {
+    name: 'autotask_update_configuration_item',
+    description: 'Update a configuration item. Only the fields you pass are changed (the record is read first and only those fields are sent). Returns the before and after value of each changed field. At least one field besides id is required.',
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: {
+          type: 'number',
+          description: 'Configuration item ID to update'
+        },
+        referenceTitle: { type: 'string', description: 'Name of the configuration item' },
+        serialNumber: { type: 'string', description: 'Serial number' },
+        referenceNumber: { type: 'string', description: 'Reference number' },
+        isActive: { type: 'boolean', description: 'Whether the configuration item is active' },
+        installDate: { type: 'string', description: 'Install date (ISO 8601)' },
+        companyLocationID: { type: 'number', description: 'Company location ID' },
+        configurationItemCategoryID: { type: 'number', description: 'Configuration item category ID' },
+        notes: { type: 'string', description: 'Notes' },
+        warrantyExpirationDate: { type: 'string', description: 'Warranty expiration date (ISO 8601)' },
+        productID: { type: 'number', description: 'Product ID' }
+      },
+      required: ['id']
+    }
+  },
 
   // Contract tools
   {
@@ -3976,6 +4074,24 @@ TOOL_DEFINITIONS.push(
     'Preview a time entry without creating it. Takes the same arguments as autotask_create_time_entry, except that hoursWorked may be left out when startDateTime and endDateTime are given, and resourceID/resourceName default to the caller. Resolves the ticket, resource, role and work type to names, warns about entries over 8 hours, future dates, completed tickets, overlaps and identical existing entries, and shows a confirmation card on which the user can edit the date, hours, notes and work type and press Confirm. Writes nothing. Always preview before autotask_create_time_entry.',
     ['summaryNotes'],
   ),
+  previewTool(
+    'autotask_create_company',
+    'autotask_preview_company',
+    'Preview a new company without creating it. Takes the same arguments as autotask_create_company, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), resolves the type and owner to names, warns if a company with the exact same name exists, and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_company.',
+    [],
+  ),
+  previewTool(
+    'autotask_create_contact',
+    'autotask_preview_contact',
+    'Preview a new contact without creating it. Takes the same arguments as autotask_create_contact, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), resolves the company to a name, warns if a contact with the same email address exists in the company, and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_contact.',
+    [],
+  ),
+  previewTool(
+    'autotask_create_configuration_item',
+    'autotask_preview_configuration_item',
+    'Preview a new configuration item without creating it. Takes the same arguments as autotask_create_configuration_item, none of them mandatory here so it can be used to find out what Autotask requires. Checks Autotask\'s own required fields and picklist values (missing or invalid fields are listed at the top and mean Confirm will fail), resolves company, product, type, category and location to names, warns if an active configuration item with the same serial number exists for the company, and shows a confirmation card the user presses Confirm on. Writes nothing. Always preview before autotask_create_configuration_item.',
+    [],
+  ),
 );
 
 export const TOOL_CATEGORIES: Record<string, { description: string; tools: string[] }> = {
@@ -3984,12 +4100,12 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
     tools: ['autotask_test_connection', 'autotask_list_queues', 'autotask_list_ticket_statuses', 'autotask_list_ticket_priorities', 'autotask_get_field_info', 'autotask_raw_request']
   },
   companies: {
-    description: 'Search, create, and update companies',
-    tools: ['autotask_search_companies', 'autotask_get_company', 'autotask_create_company', 'autotask_update_company', 'autotask_get_company_site_configuration', 'autotask_update_company_site_configuration']
+    description: 'Search, preview, create, and update companies',
+    tools: ['autotask_search_companies', 'autotask_get_company', 'autotask_preview_company', 'autotask_create_company', 'autotask_update_company', 'autotask_get_company_site_configuration', 'autotask_update_company_site_configuration']
   },
   contacts: {
-    description: 'Search, create, and update contacts',
-    tools: ['autotask_search_contacts', 'autotask_create_contact', 'autotask_update_contact']
+    description: 'Search, preview, create, and update contacts',
+    tools: ['autotask_search_contacts', 'autotask_preview_contact', 'autotask_create_contact', 'autotask_update_contact']
   },
   tickets: {
     description: 'Search, create, update tickets and manage ticket notes, attachments, charges, checklist items, and audit history',
@@ -4016,8 +4132,8 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
     tools: ['autotask_search_resources', 'autotask_search_resource_roles']
   },
   configuration_items: {
-    description: 'Search configuration items (assets/devices)',
-    tools: ['autotask_search_configuration_items']
+    description: 'Search, preview, create, and update configuration items (assets/devices). Preview before creating; products have no default, so look up productID by model code first',
+    tools: ['autotask_search_configuration_items', 'autotask_preview_configuration_item', 'autotask_create_configuration_item', 'autotask_update_configuration_item']
   },
   company_notes: {
     description: 'Get, search, and create company notes',

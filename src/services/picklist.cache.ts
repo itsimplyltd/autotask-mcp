@@ -14,6 +14,8 @@ export interface PicklistValue {
 
 export interface FieldInfo {
   name: string;
+  /** Autotask's display label for the field, when it gives one. */
+  label?: string;
   dataType: string;
   length?: number;
   isRequired: boolean;

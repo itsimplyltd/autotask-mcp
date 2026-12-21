@@ -1162,6 +1162,7 @@ export class AutotaskService {
       pushEq(filters, 'companyID', o.companyID);
       pushEq(filters, 'isActive', o.isActive);
       pushEq(filters, 'productID', o.productID);
+      pushEq(filters, 'serialNumber', o.serialNumber);
       pushEq(filters, 'configurationItemType', o.configurationItemType);
       pushEq(filters, 'configurationItemCategoryID', o.configurationItemCategoryID);
       if (o.searchTerm) {
@@ -1198,7 +1199,9 @@ export class AutotaskService {
     const http = await this.ensureClient();
     try {
       this.logger.debug(`Updating configuration item ${id}:`, updates);
-      await http.update('ConfigurationItems', id, updates as Record<string, any>);
+      // PATCH only. The PUT fallback (for zones with no PATCH route) replaces
+      // the whole record and NULLs every field not sent.
+      await http.update('ConfigurationItems', id, updates as Record<string, any>, { putFallback: false });
       this.logger.info(`Configuration item ${id} updated successfully`);
     } catch (error) {
       this.logger.error(`Failed to update configuration item ${id}:`, error);
@@ -2690,6 +2693,12 @@ export class AutotaskService {
     }
   }
 
+  /** One company location by id (read-only; names a location on previews). */
+  async getCompanyLocation(id: number): Promise<{ id?: number; name?: string } | null> {
+    const http = await this.ensureClient();
+    return await http.get<{ id?: number; name?: string }>('CompanyLocations', id);
+  }
+
   // =====================================================
   // Products / Services / Service Bundles (read)
   // =====================================================
@@ -3330,6 +3339,7 @@ export class AutotaskService {
       const { fields: rawFields } = await http.fieldInfo(entityType, opts);
       return rawFields.map((field: any): FieldInfo => ({
         name: field.name,
+        ...(typeof field.label === 'string' && field.label ? { label: field.label } : {}),
         dataType: field.dataType,
         length: field.length,
         isRequired: field.isRequired || false,

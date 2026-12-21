@@ -7,12 +7,35 @@
 // the card. A gateway's shape check refuses unknown keys, so a stray key would
 // make Confirm fail, and a missing key would silently write the wrong record.
 
-export type ConfirmKind = 'ticket' | 'timeEntry';
+export type ConfirmKind = 'ticket' | 'timeEntry' | 'company' | 'contact' | 'configurationItem';
 
 export const CREATE_TOOL_FOR_KIND: Record<ConfirmKind, string> = {
   ticket: 'autotask_create_ticket',
   timeEntry: 'autotask_create_time_entry',
+  company: 'autotask_create_company',
+  contact: 'autotask_create_contact',
+  configurationItem: 'autotask_create_configuration_item',
 };
+
+/** Every argument autotask_create_company accepts. Kept in step with its schema by a test. */
+export const COMPANY_ARG_KEYS: readonly string[] = [
+  'companyName', 'companyType', 'phone', 'address1', 'city', 'state', 'postalCode', 'ownerResourceID', 'isActive',
+];
+
+/** Every argument autotask_create_contact accepts. Kept in step with its schema by a test. */
+export const CONTACT_ARG_KEYS: readonly string[] = [
+  'companyID', 'firstName', 'lastName', 'emailAddress', 'phone', 'title',
+];
+
+/** Every argument autotask_create_configuration_item accepts. Kept in step with its schema by a test. */
+export const CONFIGURATION_ITEM_ARG_KEYS: readonly string[] = [
+  'companyID', 'productID', 'referenceTitle', 'configurationItemType', 'isActive', 'serialNumber', 'referenceNumber',
+  'installDate', 'companyLocationID', 'configurationItemCategoryID', 'notes', 'warrantyExpirationDate',
+  'allowDuplicateSerial',
+];
+
+/** The kinds whose card has no editable inputs: change them in the chat and preview again. */
+export const READ_ONLY_KINDS: readonly ConfirmKind[] = ['company', 'contact', 'configurationItem'];
 
 /** Every argument autotask_create_ticket accepts. Kept in step with its schema by a test. */
 export const TICKET_ARG_KEYS: readonly string[] = [
@@ -264,9 +287,18 @@ export function buildConfirmPayload(
   draftArgs: Record<string, unknown>,
   edits: TicketEdits | TimeEntryEdits = {},
 ): Record<string, unknown> {
-  return kind === 'ticket'
-    ? buildTicketConfirmPayload(draftArgs, edits as TicketEdits)
-    : buildTimeEntryConfirmPayload(draftArgs, edits as TimeEntryEdits);
+  switch (kind) {
+    case 'ticket':
+      return buildTicketConfirmPayload(draftArgs, edits as TicketEdits);
+    case 'timeEntry':
+      return buildTimeEntryConfirmPayload(draftArgs, edits as TimeEntryEdits);
+    case 'company':
+      return pick(draftArgs, COMPANY_ARG_KEYS);
+    case 'contact':
+      return pick(draftArgs, CONTACT_ARG_KEYS);
+    case 'configurationItem':
+      return pick(draftArgs, CONFIGURATION_ITEM_ARG_KEYS);
+  }
 }
 
 /**
@@ -280,6 +312,26 @@ export function blockingProblems(
 ): string[] {
   const problems: string[] = [];
   const blank = (v: unknown) => typeof v !== 'string' || v.trim() === '';
+  if (kind === 'company') {
+    if (blank(payload.companyName)) problems.push('A company name is required.');
+    if (!present(payload.companyType)) problems.push('A company type is required.');
+    return problems;
+  }
+  if (kind === 'contact') {
+    if (!present(payload.companyID)) problems.push('A company is required.');
+    if (blank(payload.firstName)) problems.push('A first name is required.');
+    if (blank(payload.lastName)) problems.push('A last name is required.');
+    return problems;
+  }
+  if (kind === 'configurationItem') {
+    if (!present(payload.companyID)) problems.push('A company is required.');
+    if (!present(payload.productID)) {
+      problems.push('A product is required. Search products by the model code (manufacturerProductName) to find the productID.');
+    }
+    if (blank(payload.referenceTitle)) problems.push('A reference title is required.');
+    if (!present(payload.configurationItemType)) problems.push('A configuration item type is required.');
+    return problems;
+  }
   if (kind === 'ticket') {
     if (blank(payload.title)) problems.push('A title is required.');
     if (blank(payload.description)) problems.push('A description is required.');
@@ -366,6 +418,10 @@ export const EDITABLE_KEYS: Record<ConfirmKind, readonly string[]> = {
     'dateWorked', 'hoursWorked', 'startDateTime', 'endDateTime',
     'summaryNotes', 'internalNotes', 'billingCodeID', 'category',
   ],
+  // No inputs: these cards show the draft read-only; change it in the chat and preview again.
+  company: [],
+  contact: [],
+  configurationItem: [],
 };
 
 export interface OtherFieldRow {

@@ -12,11 +12,20 @@ import { mapWithConcurrency } from '../utils/concurrency.js';
 import { TOOL_DEFINITIONS, TOOL_CATEGORIES } from './tool.definitions.js';
 import { buildCardMeta, buildTicketCard, resolveWebBase, fetchRecentTicketNotes, withCardModelNote, type RecentTicketNotes, type TicketCard } from './card.builder.js';
 import { assertEntityValid } from './entity-validation.js';
-import { buildTicketDraft, buildTimeEntryDraft, formatPreviewText, type ConfirmDraft } from './confirm.builder.js';
+import {
+  buildCompanyDraft,
+  buildConfigurationItemDraft,
+  buildContactDraft,
+  buildTicketDraft,
+  buildTimeEntryDraft,
+  formatPreviewText,
+  type ConfirmDraft,
+} from './confirm.builder.js';
+import { RequiredFieldsChecker, describeFieldCheck } from '../utils/required-fields.js';
 import { vendorStatus } from '../utils/vendor-error.js';
 import { buildTicketSearchParams } from './intent-router.js';
 import { markUntrustedContent } from '../utils/untrusted-content.js';
-import { normaliseDateTime } from './confirm-payload.js';
+import { CONFIGURATION_ITEM_ARG_KEYS, normaliseDateTime } from './confirm-payload.js';
 import { validateToolArguments } from '../utils/arg-validation.js';
 
 // Deprecated arguments that a handler rejects with its own, more helpful
@@ -42,6 +51,8 @@ const ARG_ALIASES: Record<string, Record<string, string>> = {
 // (e.g. a pointer to autotask_get_field_info for picklist values).
 const HANDLER_CHECKED_REQUIRED: Record<string, readonly string[]> = {
   autotask_create_ticket_note: ['noteType', 'publish'],
+  // A missing productID gets a message that says how to find one.
+  autotask_create_configuration_item: ['productID'],
 };
 
 // Default concurrency for company/resource name enrichment. Autotask allows
@@ -182,8 +193,23 @@ export interface McpToolResult {
   isError?: boolean;
 }
 
+/** Run a read that may fail; a failure gives null rather than throwing. */
+async function safelyRead<T>(fn: () => Promise<T>): Promise<T | null> {
+  try {
+    return await fn();
+  } catch {
+    return null;
+  }
+}
+
 /** Read-only previews that return a confirmation-card draft. */
-const PREVIEW_TOOLS = new Set(['autotask_preview_ticket', 'autotask_preview_time_entry']);
+const PREVIEW_TOOLS = new Set([
+  'autotask_preview_ticket',
+  'autotask_preview_time_entry',
+  'autotask_preview_company',
+  'autotask_preview_contact',
+  'autotask_preview_configuration_item',
+]);
 
 /** The four always-listed discovery/dispatch tools; never returned by keyword search or category listings. */
 const META_TOOL_NAMES = new Set([
@@ -200,7 +226,19 @@ const META_TOOL_NAMES = new Set([
  * lists these too, marked app-only so a host that honours visibility keeps
  * them out of the model's tool list. Keep in sync with CREATE_TOOL_FOR_KIND.
  */
-const CARD_CALLED_TOOLS = new Set(['autotask_create_ticket', 'autotask_create_time_entry']);
+const CARD_CALLED_TOOLS = new Set([
+  'autotask_create_ticket',
+  'autotask_create_time_entry',
+  'autotask_create_company',
+  'autotask_create_contact',
+  'autotask_create_configuration_item',
+]);
+
+/** The fields autotask_update_configuration_item may change. Everything else is refused. */
+export const CONFIGURATION_ITEM_UPDATABLE_FIELDS: readonly string[] = [
+  'referenceTitle', 'serialNumber', 'referenceNumber', 'isActive', 'installDate', 'companyLocationID',
+  'configurationItemCategoryID', 'notes', 'warrantyExpirationDate', 'productID',
+];
 
 /** A copy of a tool definition marked callable by the card only (MCP Apps `visibility: ["app"]`). */
 function asAppOnly(tool: McpTool): McpTool {
@@ -247,6 +285,7 @@ export class AutotaskToolHandler {
   protected autotaskService: AutotaskService;
   protected logger: Logger;
   protected picklistCache: PicklistCache;
+  protected requiredFields: RequiredFieldsChecker;
   protected mcpServer: Server | null = null;
   private mappingService: MappingService | null = null;
   private lazyLoading: boolean;
@@ -261,6 +300,11 @@ export class AutotaskToolHandler {
       logger,
       (entityType, opts) => this.autotaskService.getFieldInfo(entityType, opts),
       (entityType) => this.autotaskService.getUdfDefinitions(entityType)
+    );
+    this.requiredFields = new RequiredFieldsChecker(
+      // Reads through the picklist cache so each entity's field info is fetched once.
+      (entityType) => this.picklistCache.getFields(entityType),
+      logger,
     );
   }
 
@@ -1238,15 +1282,33 @@ export class AutotaskToolHandler {
         const payload = buildTicketPayload(a);
         await this.fillAssignedResourceRole(payload, a.assignedResourceRoleName);
         const draft = await buildTicketDraft(payload, {
-          service: s, picklists: this.picklistCache, logger: this.logger,
+          service: s, picklists: this.picklistCache, logger: this.logger, requiredFields: this.requiredFields,
         });
         return { result: draft, message: 'Ticket draft prepared. Nothing has been created.' };
       }],
       ['autotask_preview_time_entry', async (a) => {
         const draft = await buildTimeEntryDraft({ ...a }, {
-          service: s, picklists: this.picklistCache, logger: this.logger,
+          service: s, picklists: this.picklistCache, logger: this.logger, requiredFields: this.requiredFields,
         });
         return { result: draft, message: 'Time entry draft prepared. Nothing has been created.' };
+      }],
+      ['autotask_preview_company', async (a) => {
+        const draft = await buildCompanyDraft(a, {
+          service: s, picklists: this.picklistCache, logger: this.logger, requiredFields: this.requiredFields,
+        });
+        return { result: draft, message: 'Company draft prepared. Nothing has been created.' };
+      }],
+      ['autotask_preview_contact', async (a) => {
+        const draft = await buildContactDraft(a, {
+          service: s, picklists: this.picklistCache, logger: this.logger, requiredFields: this.requiredFields,
+        });
+        return { result: draft, message: 'Contact draft prepared. Nothing has been created.' };
+      }],
+      ['autotask_preview_configuration_item', async (a) => {
+        const draft = await buildConfigurationItemDraft(a, {
+          service: s, picklists: this.picklistCache, logger: this.logger, requiredFields: this.requiredFields,
+        });
+        return { result: draft, message: 'Configuration item draft prepared. Nothing has been created.' };
       }],
       ['autotask_update_ticket', async (a) => {
         const { ticketId, ...rest } = a;
@@ -1492,6 +1554,71 @@ export class AutotaskToolHandler {
       // Configuration Items
       ['autotask_search_configuration_items', async (a) => {
         const r = await s.searchConfigurationItems(a); return { result: r, message: `Found ${r.length} configuration items` };
+      }],
+      ['autotask_create_configuration_item', async (a) => {
+        if (a.productID === undefined || a.productID === null) {
+          throw new Error(
+            'productID is required: a configuration item has no default product. Search products by the model code (manufacturerProductName) with autotask_search_products, then pass that product\'s id.',
+          );
+        }
+        // Only the tool's own arguments go to Autotask (not the companyId/CompanyID aliases callTool adds).
+        const allowDuplicateSerial = a.allowDuplicateSerial;
+        const payload: Record<string, any> = {};
+        for (const key of CONFIGURATION_ITEM_ARG_KEYS) {
+          if (key !== 'allowDuplicateSerial' && a[key] !== undefined) payload[key] = a[key];
+        }
+        payload.isActive = payload.isActive ?? true;
+
+        // Same required-field and picklist checks as the preview, before the POST.
+        // An unavailable check is skipped (Autotask still validates).
+        const check = await this.requiredFields.check('ConfigurationItems', payload, { checkUnknown: false });
+        const problems = check.checked ? describeFieldCheck(check) : [];
+        if (problems.length > 0) {
+          throw new Error(
+            `Autotask would reject this configuration item as it stands:\n${problems.map((p) => `- ${p}`).join('\n')}\nFix these, then call autotask_preview_configuration_item again.`,
+          );
+        }
+
+        if (typeof payload.serialNumber === 'string' && payload.serialNumber.trim() !== '' && allowDuplicateSerial !== true) {
+          const existing = await s.searchConfigurationItems({
+            companyID: payload.companyID, serialNumber: payload.serialNumber, isActive: true, pageSize: 25,
+          } as any);
+          const same = existing.filter(
+            (c) => String(c.serialNumber ?? '').trim().toLowerCase() === payload.serialNumber.trim().toLowerCase(),
+          );
+          if (same.length > 0) {
+            throw new Error(
+              `Not created: serial number "${payload.serialNumber}" is already on an active configuration item for this company (configuration item ${same.map((c) => c.id).join(', ')}). If this really is another item, call again with allowDuplicateSerial: true.`,
+            );
+          }
+        }
+        const id = await s.createConfigurationItem(payload);
+        return { result: id, message: `Successfully created configuration item with ID: ${id}` };
+      }],
+      ['autotask_update_configuration_item', async (a) => {
+        const { id, ...rest } = a;
+        const named = Object.keys(rest).filter((k) => rest[k] !== undefined);
+        const refused = named.filter((k) => !CONFIGURATION_ITEM_UPDATABLE_FIELDS.includes(k));
+        if (refused.length > 0) {
+          throw new Error(
+            `Cannot update ${refused.join(', ')}. Updatable fields: ${CONFIGURATION_ITEM_UPDATABLE_FIELDS.join(', ')}.`,
+          );
+        }
+        if (named.length === 0) {
+          throw new Error(`Nothing to update: pass at least one of ${CONFIGURATION_ITEM_UPDATABLE_FIELDS.join(', ')}.`);
+        }
+        const before = await s.getConfigurationItem(id);
+        if (!before) throw new Error(`No configuration item found with ID ${id}.`);
+        const updates: Record<string, any> = {};
+        for (const k of named) updates[k] = rest[k];
+        await s.updateConfigurationItem(id, updates);
+        // Read it back so the caller sees what Autotask holds, not just what was sent.
+        const after = await safelyRead(() => s.getConfigurationItem(id));
+        const changes: Record<string, { before: unknown; after: unknown }> = {};
+        for (const k of named) {
+          changes[k] = { before: (before as Record<string, any>)[k] ?? null, after: (after as Record<string, any> | null)?.[k] ?? updates[k] };
+        }
+        return { result: { id, changes }, message: `Successfully updated configuration item ${id}` };
       }],
 
       // Contracts
@@ -2170,6 +2297,9 @@ export class AutotaskToolHandler {
       } else if (Array.isArray(result)) {
         const enhanced = await this.enhanceItems(result);
         responseText = JSON.stringify({ message, data: enhanced });
+      } else if (markName === 'autotask_update_configuration_item') {
+        // A before/after report: nothing to name, so skip the company/resource enrichment.
+        responseText = JSON.stringify({ message, data: result });
       } else if (result && typeof result === 'object' && !Array.isArray(result)) {
         const enhanced = await this.enhanceItems([result]);
         const data = enhanced[0] || result;
