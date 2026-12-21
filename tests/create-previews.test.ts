@@ -213,7 +213,7 @@ describe('autotask_preview_configuration_item draft', () => {
     const draft = await buildConfigurationItemDraft({ ...ARGS }, deps(service));
     const rows = Object.fromEntries(draft._card.rows.map((r) => [r.label, r.value]));
     expect(rows).toMatchObject({
-      Company: 'Acme Test Co', Product: 'Example Firewall X1', Type: 'Firewall', Location: 'Head Office', Active: 'Yes',
+      Company: 'Acme Test Co', Product: 'Example Firewall X1', Type: 'Firewall (4)', Location: 'Head Office', Active: 'Yes',
     });
     expect(draft.args.isActive).toBe(true);
     expect(draft.errors).toEqual([]);
@@ -359,5 +359,61 @@ describe('previews through the tool handler', () => {
     expect(card.kind).toBe('contact');
     expect(card.fieldProblems).toEqual(['Missing required field: Last Name (lastName).']);
     expect(result.content[0]!.text).toMatch(/CONFIRM WILL FAIL/);
+  });
+});
+
+describe('preview cards show every supplied argument', () => {
+  // Arguments that are switches for the tool, not values written to Autotask.
+  const EXCLUDED = new Set(['allowDuplicateSerial']);
+
+  const FULL = {
+    company: {
+      companyName: 'Example Widgets Ltd', companyType: 1, phone: '555-0100', address1: '1 Test St', city: 'Testville',
+      state: 'TS', postalCode: '0000', ownerResourceID: 12, isActive: true,
+    },
+    contact: {
+      companyID: 900, firstName: 'Sam', lastName: 'Sample', emailAddress: 'sam@example.com', phone: '555-0101', title: 'Tester',
+    },
+    configurationItem: {
+      companyID: 900, productID: 4400, referenceTitle: 'Office Firewall', configurationItemType: 4, isActive: true,
+      serialNumber: 'SN-0001', referenceNumber: 'REF-1', installDate: '2026-01-02', companyLocationID: 55,
+      configurationItemCategoryID: 7, notes: 'Rack 2', warrantyExpirationDate: '2029-01-02', allowDuplicateSerial: true,
+    },
+  } as const;
+
+  const cases: Array<[string, readonly string[], Record<string, unknown>, (s: AutotaskService) => Promise<any>]> = [
+    ['company', COMPANY_ARG_KEYS, FULL.company, (s) => buildCompanyDraft({ ...FULL.company }, deps(s))],
+    ['contact', CONTACT_ARG_KEYS, FULL.contact, (s) => buildContactDraft({ ...FULL.contact }, deps(s))],
+    ['configuration item', CONFIGURATION_ITEM_ARG_KEYS, FULL.configurationItem, (s) => buildConfigurationItemDraft({ ...FULL.configurationItem }, deps(s))],
+  ];
+
+  it.each(cases)('%s: the test supplies every argument the create tool accepts', (_n, keys, full) => {
+    expect(Object.keys(full).sort()).toEqual([...keys].sort());
+  });
+
+  it.each(cases)('%s: every supplied argument is in some row\'s keys', async (_n, _keys, full, build) => {
+    const { service } = fakeService();
+    const draft = await build(service);
+    const shown = new Set(draft._card.rows.flatMap((r: { keys: string[] }) => r.keys));
+    const missing = Object.keys(full).filter((k) => !EXCLUDED.has(k) && !shown.has(k));
+    expect(missing).toEqual([]);
+  });
+
+  it('configuration item: omits rows for fields not supplied', async () => {
+    const { service } = fakeService();
+    const draft = await buildConfigurationItemDraft(
+      { companyID: 900, productID: 4400, referenceTitle: 'Office Firewall', configurationItemType: 4 }, deps(service));
+    const labels = draft._card.rows.map((r) => r.label);
+    expect(labels).toEqual(['Company', 'Product', 'Reference title', 'Type', 'Active']);
+  });
+
+  it('configuration item: shows the extra fields and falls back to #id for an unknown category or type', async () => {
+    const { service } = fakeService();
+    const draft = await buildConfigurationItemDraft({ ...FULL.configurationItem, configurationItemType: 999 }, deps(service));
+    const rows = Object.fromEntries(draft._card.rows.map((r) => [r.label, r.value]));
+    expect(rows).toMatchObject({
+      'Serial number': 'SN-0001', 'Reference number': 'REF-1', 'Install date': '2026-01-02',
+      'Warranty expires': '2029-01-02', Notes: 'Rack 2', Location: 'Head Office', Category: '#7', Type: '#999',
+    });
   });
 });
