@@ -140,6 +140,33 @@ function labelFor(options: ConfirmOption[], id: unknown): string | undefined {
   return options.find((o) => String(o.id) === String(id))?.name ?? `#${id}`;
 }
 
+/**
+ * Label of a picklist value, for a card row. Reads the required-fields helper's
+ * cached field metadata first (it still lists inactive values), then the picklist
+ * cache. undefined when neither knows the value.
+ */
+async function pickLabel(deps: DraftDeps, entity: string, field: string, value: unknown): Promise<string | undefined> {
+  if (value === undefined || value === null) return undefined;
+  const find = (vals: Array<{ value: unknown; label?: string }> | undefined) =>
+    vals?.find((v) => String(v.value) === String(value))?.label;
+  if (deps.requiredFields) {
+    try {
+      const fields = await deps.requiredFields.getFields(entity);
+      const hit = find(fields.find((x) => x.name === field)?.picklistValues);
+      if (hit) return hit;
+    } catch (error) {
+      deps.logger.debug(`Confirm card: field info ${entity} unavailable`, error);
+    }
+  }
+  try {
+    const hit = find(await deps.picklists.getPicklistValues(entity, field));
+    if (hit) return hit;
+  } catch (error) {
+    deps.logger.debug(`Confirm card: picklist ${entity}.${field} unavailable`, error);
+  }
+  return undefined;
+}
+
 async function safely<T>(fn: () => Promise<T>, logger: Logger, what: string): Promise<T | undefined> {
   try {
     return await fn();
@@ -770,7 +797,7 @@ export async function buildContactDraft(input: Record<string, any>, deps: DraftD
 
 /** Draft a configuration item create. */
 export async function buildConfigurationItemDraft(input: Record<string, any>, deps: DraftDeps): Promise<ConfirmDraft> {
-  const { service, picklists, logger } = deps;
+  const { service, logger } = deps;
   const args = pickKeys(input, CONFIGURATION_ITEM_ARG_KEYS);
   if (args.isActive === undefined) args.isActive = true;
   const warnings: string[] = [];
@@ -803,16 +830,26 @@ export async function buildConfigurationItemDraft(input: Record<string, any>, de
   }
   if (args.referenceTitle !== undefined) rows.push({ label: 'Reference title', value: String(args.referenceTitle), keys: ['referenceTitle'] });
   if (args.configurationItemType !== undefined) {
-    const types = await picklistOptions(picklists, 'ConfigurationItems', 'configurationItemType', logger);
-    rows.push({ label: 'Type', value: labelFor(types, args.configurationItemType) ?? String(args.configurationItemType), keys: ['configurationItemType'] });
+    const label = await pickLabel(deps, 'ConfigurationItems', 'configurationItemType', args.configurationItemType);
+    rows.push({ label: 'Type', value: label ? `${label} (${args.configurationItemType})` : `#${args.configurationItemType}`, keys: ['configurationItemType'] });
   }
   if (args.configurationItemCategoryID !== undefined) {
-    const cats = await picklistOptions(picklists, 'ConfigurationItems', 'configurationItemCategoryID', logger);
-    rows.push({ label: 'Category', value: labelFor(cats, args.configurationItemCategoryID) ?? String(args.configurationItemCategoryID), keys: ['configurationItemCategoryID'] });
+    const label = await pickLabel(deps, 'ConfigurationItems', 'configurationItemCategoryID', args.configurationItemCategoryID);
+    rows.push({ label: 'Category', value: label ?? `#${args.configurationItemCategoryID}`, keys: ['configurationItemCategoryID'] });
   }
   if (args.companyLocationID !== undefined) {
     const location = await safely(() => service.getCompanyLocation(args.companyLocationID as number), logger, 'location');
-    rows.push({ label: 'Location', value: location?.name ? String(location.name) : `ID ${args.companyLocationID}`, keys: ['companyLocationID'] });
+    rows.push({ label: 'Location', value: location?.name ? String(location.name) : `#${args.companyLocationID}`, keys: ['companyLocationID'] });
+  }
+  const plainRows: Array<[string, string]> = [
+    ['serialNumber', 'Serial number'],
+    ['referenceNumber', 'Reference number'],
+    ['installDate', 'Install date'],
+    ['warrantyExpirationDate', 'Warranty expires'],
+    ['notes', 'Notes'],
+  ];
+  for (const [key, label] of plainRows) {
+    if (args[key] !== undefined) rows.push({ label, value: String(args[key]), keys: [key] });
   }
   rows.push({ label: 'Active', value: args.isActive ? 'Yes' : 'No', keys: ['isActive'] });
 
