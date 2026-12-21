@@ -15,10 +15,21 @@ import { Logger } from '../utils/logger.js';
 import {
   ConfirmKind,
   CREATE_TOOL_FOR_KIND,
+  COMPANY_ARG_KEYS,
+  CONFIGURATION_ITEM_ARG_KEYS,
+  CONTACT_ARG_KEYS,
+  EDITABLE_KEYS,
+  TICKET_ARG_KEYS,
+  TIME_ENTRY_ARG_KEYS,
   blockingProblems,
   hoursBetween,
   normaliseDateTime,
 } from './confirm-payload.js';
+import {
+  describeFieldCheck,
+  RequiredFieldsChecker,
+  type FieldCheck,
+} from '../utils/required-fields.js';
 import { checkEntity, EntityValidationError } from './entity-validation.js';
 
 export const CONFIRM_CARD_RESOURCE_URI = 'ui://autotask/confirm-card.html';
@@ -72,6 +83,13 @@ export interface ConfirmCard {
    * offers "Autotask default" (omit the key) for these.
    */
   required: string[];
+  /**
+   * Missing or invalid fields found from Autotask's own field information, by
+   * label and name. Shown at the top of the card; Confirm stays disabled while
+   * any remain. Fields the card lets the user edit are left out (the card
+   * checks those live).
+   */
+  fieldProblems?: string[];
 }
 
 export interface ConfirmDraft {
@@ -79,6 +97,8 @@ export interface ConfirmDraft {
   args: Record<string, unknown>;
   warnings: string[];
   errors: string[];
+  /** The shared required-fields check; absent when no checker was supplied. */
+  fieldCheck?: FieldCheck;
   _card: ConfirmCard;
 }
 
@@ -86,6 +106,8 @@ export interface DraftDeps {
   service: AutotaskService;
   picklists: PicklistCache;
   logger: Logger;
+  /** Shared required-fields check (see utils/required-fields.ts). Skipped when absent. */
+  requiredFields?: RequiredFieldsChecker;
   /** Injectable clock for the future-date and "today" checks. */
   now?: Date;
 }
@@ -143,6 +165,50 @@ async function roleNameFor(
   return roles?.find((r) => r.roleID === roleID)?.roleName ?? `Role ${roleID}`;
 }
 
+/**
+ * Run the shared required-fields check for a draft. Problems are added to
+ * `errors` (the preview text); `cardLines` is what the card shows at the top
+ * and gates Confirm on, which leaves out fields the card edits itself.
+ * An unavailable check adds a warning and nothing else.
+ */
+export async function applyFieldCheck(
+  entity: string,
+  payload: Record<string, unknown>,
+  deps: DraftDeps,
+  opts: {
+    /** Only report fields the create tool can set. */
+    onlyKeys: readonly string[];
+    skipMissing?: readonly string[];
+    ignoreKeys?: readonly string[];
+    checkUnknown?: boolean;
+    /** Keys the card has inputs for. */
+    editable: readonly string[];
+  },
+  warnings: string[],
+  errors: string[],
+): Promise<{ check?: FieldCheck; cardLines: string[] }> {
+  if (!deps.requiredFields) return { cardLines: [] };
+  const raw = await deps.requiredFields.check(entity, payload, {
+    ...(opts.ignoreKeys && { ignoreKeys: opts.ignoreKeys }),
+    ...(opts.checkUnknown !== undefined && { checkUnknown: opts.checkUnknown }),
+  });
+  if (!raw.checked) {
+    if (raw.note) warnings.push(raw.note);
+    return { check: raw, cardLines: [] };
+  }
+  const settable = new Set(opts.onlyKeys);
+  const skip = new Set(opts.skipMissing ?? []);
+  const check: FieldCheck = {
+    ...raw,
+    missing: raw.missing.filter((m) => settable.has(m.name) && !skip.has(m.name)),
+    invalid: raw.invalid.filter((i) => settable.has(i.name)),
+  };
+  const lines = describeFieldCheck(check);
+  for (const line of lines) if (!errors.includes(line)) errors.unshift(line);
+  const cardLines = describeFieldCheck(check, new Set(opts.editable));
+  return { check, cardLines };
+}
+
 // ---------------------------------------------------------------------------
 // Ticket
 // ---------------------------------------------------------------------------
@@ -176,6 +242,9 @@ export async function buildTicketDraft(
   const withDefault = (key: string, options: ConfirmOption[]): ConfirmOption[] =>
     required.has(key) ? options : [{ id: null, name: DEFAULT_WORK_TYPE_NAME }, ...options];
   const errors = blockingProblems('ticket', payload);
+  const fields = await applyFieldCheck('Tickets', payload, deps, {
+    onlyKeys: TICKET_ARG_KEYS, checkUnknown: false, editable: EDITABLE_KEYS.ticket,
+  }, warnings, errors);
 
   const [statusOptions, priorityOptions, queueOptions] = await Promise.all([
     picklistOptions(picklists, 'Tickets', 'status', logger),
@@ -269,8 +338,9 @@ export async function buildTicketDraft(
       priority: withDefault('priority', priorityOptions),
     },
     required: check.required,
+    ...(fields.cardLines.length > 0 && { fieldProblems: fields.cardLines }),
   };
-  return { kind: 'ticket', args, warnings, errors, _card: card };
+  return { kind: 'ticket', args, warnings, errors, ...(fields.check && { fieldCheck: fields.check }), _card: card };
 }
 
 // ---------------------------------------------------------------------------
@@ -518,6 +588,11 @@ export async function buildTimeEntryDraft(
   }
 
   const errors = blockingProblems('timeEntry', args);
+  const fields = await applyFieldCheck('TimeEntries', args, deps, {
+    // ticketID/taskID are conditional, and the work type differs by kind: checkEntity handles those.
+    onlyKeys: TIME_ENTRY_ARG_KEYS, skipMissing: ['ticketID', 'taskID', 'billingCodeID', 'roleID'], checkUnknown: false,
+    editable: EDITABLE_KEYS.timeEntry,
+  }, warnings, errors);
 
   const parentComplete =
     !!parent && (!!parent.completedDate || !!parent.completedDateTime || (await statusIsComplete(parent, picklists, logger)));
@@ -552,8 +627,9 @@ export async function buildTimeEntryDraft(
     options,
     workTypeKey,
     required: check.required,
+    ...(fields.cardLines.length > 0 && { fieldProblems: fields.cardLines }),
   };
-  return { kind: 'timeEntry', args, warnings, errors, _card: card };
+  return { kind: 'timeEntry', args, warnings, errors, ...(fields.check && { fieldCheck: fields.check }), _card: card };
 }
 
 async function statusIsComplete(
@@ -564,6 +640,203 @@ async function statusIsComplete(
   if (parent.status == null) return false;
   const options = await picklistOptions(picklists, parent.ticketNumber ? 'Tickets' : 'Tasks', 'status', logger);
   return /^complete/i.test(options.find((o) => String(o.id) === String(parent.status))?.name ?? '');
+}
+
+// ---------------------------------------------------------------------------
+// Company, contact and configuration item. These cards are read-only: the user
+// changes a value in the chat and previews again. Every one runs the shared
+// required-fields check and looks for an existing record that would duplicate it.
+// ---------------------------------------------------------------------------
+
+const pickKeys = (input: Record<string, any>, keys: readonly string[]): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  for (const k of keys) if (input[k] !== undefined && input[k] !== null) out[k] = input[k];
+  return out;
+};
+
+const norm = (v: unknown): string => String(v ?? '').trim().toLowerCase();
+
+function finishReadOnlyDraft(
+  kind: 'company' | 'contact' | 'configurationItem',
+  heading: string,
+  args: Record<string, unknown>,
+  rows: ConfirmRow[],
+  warnings: string[],
+  errors: string[],
+  fields: { check?: FieldCheck; cardLines: string[] },
+): ConfirmDraft {
+  const card: ConfirmCard = {
+    kind,
+    createTool: CREATE_TOOL_FOR_KIND[kind],
+    heading,
+    args,
+    rows,
+    warnings,
+    errors,
+    options: {},
+    required: fields.check?.missing.map((m) => m.name) ?? [],
+    ...(fields.cardLines.length > 0 && { fieldProblems: fields.cardLines }),
+  };
+  return { kind, args, warnings, errors, ...(fields.check && { fieldCheck: fields.check }), _card: card };
+}
+
+/** Draft a company create. */
+export async function buildCompanyDraft(input: Record<string, any>, deps: DraftDeps): Promise<ConfirmDraft> {
+  const { service, picklists, logger } = deps;
+  const args = pickKeys(input, COMPANY_ARG_KEYS);
+  const warnings: string[] = [];
+  const errors = blockingProblems('company', args);
+  const fields = await applyFieldCheck('Companies', args, deps, {
+    onlyKeys: COMPANY_ARG_KEYS, editable: EDITABLE_KEYS.company,
+  }, warnings, errors);
+
+  const rows: ConfirmRow[] = [];
+  if (args.companyName !== undefined) rows.push({ label: 'Name', value: String(args.companyName), keys: ['companyName'] });
+  if (args.companyType !== undefined) {
+    const types = await picklistOptions(picklists, 'Companies', 'companyType', logger);
+    rows.push({ label: 'Type', value: labelFor(types, args.companyType) ?? String(args.companyType), keys: ['companyType'] });
+  }
+  if (args.phone !== undefined) rows.push({ label: 'Phone', value: String(args.phone), keys: ['phone'] });
+  const address = ['address1', 'city', 'state', 'postalCode'].map((k) => args[k]).filter((v) => v !== undefined && v !== '');
+  if (address.length > 0) rows.push({ label: 'Address', value: address.join(', '), keys: ['address1', 'city', 'state', 'postalCode'] });
+  if (args.ownerResourceID != null) {
+    const owner = await safely(() => service.getResource(args.ownerResourceID as number), logger, 'owner');
+    rows.push({ label: 'Owner', value: personName(owner as any) ?? `ID ${args.ownerResourceID}`, keys: ['ownerResourceID'] });
+  }
+  if (args.isActive !== undefined) rows.push({ label: 'Active', value: args.isActive ? 'Yes' : 'No', keys: ['isActive'] });
+
+  if (typeof args.companyName === 'string' && args.companyName.trim() !== '') {
+    const found = await safely(() => service.searchCompanies({ searchTerm: args.companyName as string, pageSize: 50 }), logger, 'duplicate company');
+    if (found === undefined) {
+      warnings.push('Existing companies could not be read, so duplicates were not checked.');
+    } else {
+      const same = found.filter((c: any) => norm(c.companyName) === norm(args.companyName));
+      if (same.length > 0) {
+        warnings.push(
+          `A company with this exact name already exists (company ${same.map((c: any) => c.id).join(', ')}). Confirming would create a duplicate.`,
+        );
+      }
+    }
+  }
+  return finishReadOnlyDraft('company', 'Create company', args, rows, warnings, errors, fields);
+}
+
+/** Draft a contact create. */
+export async function buildContactDraft(input: Record<string, any>, deps: DraftDeps): Promise<ConfirmDraft> {
+  const { service, logger } = deps;
+  const args = pickKeys(input, CONTACT_ARG_KEYS);
+  const warnings: string[] = [];
+  const errors = blockingProblems('contact', args);
+  const fields = await applyFieldCheck('Contacts', args, deps, {
+    onlyKeys: CONTACT_ARG_KEYS, editable: EDITABLE_KEYS.contact,
+  }, warnings, errors);
+
+  const rows: ConfirmRow[] = [];
+  if (args.companyID !== undefined) {
+    const company = await safely(() => service.getCompany(args.companyID as number), logger, 'company');
+    if (company === null) {
+      errors.push(`Company ${args.companyID} was not found.`);
+      rows.push({ label: 'Company', value: `ID ${args.companyID} (not found)`, keys: ['companyID'] });
+    } else {
+      const name = (company as any)?.companyName;
+      rows.push({ label: 'Company', value: name ? String(name) : `ID ${args.companyID}`, keys: ['companyID'] });
+    }
+  }
+  const name = personName(args as any);
+  if (name) rows.push({ label: 'Name', value: name, keys: ['firstName', 'lastName'] });
+  if (args.emailAddress !== undefined) rows.push({ label: 'Email', value: String(args.emailAddress), keys: ['emailAddress'] });
+  if (args.phone !== undefined) rows.push({ label: 'Phone', value: String(args.phone), keys: ['phone'] });
+  if (args.title !== undefined) rows.push({ label: 'Job title', value: String(args.title), keys: ['title'] });
+
+  if (args.companyID !== undefined && typeof args.emailAddress === 'string' && args.emailAddress.trim() !== '') {
+    const found = await safely(
+      () => service.searchContacts({ companyID: args.companyID as number, searchTerm: args.emailAddress as string, pageSize: 50 }),
+      logger,
+      'duplicate contact',
+    );
+    if (found === undefined) {
+      warnings.push('Existing contacts could not be read, so duplicates were not checked.');
+    } else {
+      const same = found.filter((c: any) => norm(c.emailAddress) === norm(args.emailAddress));
+      if (same.length > 0) {
+        warnings.push(
+          `A contact with this email address already exists in this company (contact ${same.map((c: any) => c.id).join(', ')}). Confirming would create a duplicate.`,
+        );
+      }
+    }
+  }
+  return finishReadOnlyDraft('contact', 'Create contact', args, rows, warnings, errors, fields);
+}
+
+/** Draft a configuration item create. */
+export async function buildConfigurationItemDraft(input: Record<string, any>, deps: DraftDeps): Promise<ConfirmDraft> {
+  const { service, picklists, logger } = deps;
+  const args = pickKeys(input, CONFIGURATION_ITEM_ARG_KEYS);
+  if (args.isActive === undefined) args.isActive = true;
+  const warnings: string[] = [];
+  const errors = blockingProblems('configurationItem', args);
+  // allowDuplicateSerial is this tool's own switch, not an Autotask field.
+  const fields = await applyFieldCheck('ConfigurationItems', args, deps, {
+    onlyKeys: CONFIGURATION_ITEM_ARG_KEYS, ignoreKeys: ['allowDuplicateSerial'], editable: EDITABLE_KEYS.configurationItem,
+  }, warnings, errors);
+
+  const rows: ConfirmRow[] = [];
+  if (args.companyID !== undefined) {
+    const company = await safely(() => service.getCompany(args.companyID as number), logger, 'company');
+    if (company === null) {
+      errors.push(`Company ${args.companyID} was not found.`);
+      rows.push({ label: 'Company', value: `ID ${args.companyID} (not found)`, keys: ['companyID'] });
+    } else {
+      const name = (company as any)?.companyName;
+      rows.push({ label: 'Company', value: name ? String(name) : `ID ${args.companyID}`, keys: ['companyID'] });
+    }
+  }
+  if (args.productID !== undefined) {
+    const product = await safely(() => service.getProduct(args.productID as number), logger, 'product');
+    if (product === null) {
+      errors.push(`Product ${args.productID} was not found.`);
+      rows.push({ label: 'Product', value: `ID ${args.productID} (not found)`, keys: ['productID'] });
+    } else {
+      const name = (product as any)?.name;
+      rows.push({ label: 'Product', value: name ? String(name) : `ID ${args.productID}`, keys: ['productID'] });
+    }
+  }
+  if (args.referenceTitle !== undefined) rows.push({ label: 'Reference title', value: String(args.referenceTitle), keys: ['referenceTitle'] });
+  if (args.configurationItemType !== undefined) {
+    const types = await picklistOptions(picklists, 'ConfigurationItems', 'configurationItemType', logger);
+    rows.push({ label: 'Type', value: labelFor(types, args.configurationItemType) ?? String(args.configurationItemType), keys: ['configurationItemType'] });
+  }
+  if (args.configurationItemCategoryID !== undefined) {
+    const cats = await picklistOptions(picklists, 'ConfigurationItems', 'configurationItemCategoryID', logger);
+    rows.push({ label: 'Category', value: labelFor(cats, args.configurationItemCategoryID) ?? String(args.configurationItemCategoryID), keys: ['configurationItemCategoryID'] });
+  }
+  if (args.companyLocationID !== undefined) {
+    const location = await safely(() => service.getCompanyLocation(args.companyLocationID as number), logger, 'location');
+    rows.push({ label: 'Location', value: location?.name ? String(location.name) : `ID ${args.companyLocationID}`, keys: ['companyLocationID'] });
+  }
+  rows.push({ label: 'Active', value: args.isActive ? 'Yes' : 'No', keys: ['isActive'] });
+
+  if (args.companyID !== undefined && typeof args.serialNumber === 'string' && args.serialNumber.trim() !== '') {
+    const found = await safely(
+      () => service.searchConfigurationItems({ companyID: args.companyID, serialNumber: args.serialNumber, isActive: true, pageSize: 25 } as any),
+      logger,
+      'duplicate serial',
+    );
+    if (found === undefined) {
+      warnings.push('Existing configuration items could not be read, so duplicate serial numbers were not checked.');
+    } else {
+      const same = found.filter((c: any) => norm(c.serialNumber) === norm(args.serialNumber));
+      if (same.length > 0) {
+        warnings.push(
+          `An active configuration item with this serial number already exists for this company (configuration item ${same.map((c: any) => c.id).join(', ')}). ` +
+            (args.allowDuplicateSerial === true
+              ? 'allowDuplicateSerial is true, so it will be created anyway.'
+              : 'Confirming will be refused unless allowDuplicateSerial is true.'),
+        );
+      }
+    }
+  }
+  return finishReadOnlyDraft('configurationItem', 'Create configuration item', args, rows, warnings, errors, fields);
 }
 
 // ---------------------------------------------------------------------------
@@ -578,11 +851,23 @@ async function statusIsComplete(
 export function formatPreviewText(draft: ConfirmDraft): string {
   const card = draft._card;
   const lines: string[] = [];
+  const fieldLines = describeFieldCheck(draft.fieldCheck);
   lines.push(`PREVIEW ONLY - nothing has been created. ${card.heading}:`);
+  if (fieldLines.length > 0) {
+    lines.push(
+      '',
+      `CONFIRM WILL FAIL: Autotask would reject this ${draft.kind === 'timeEntry' ? 'time entry' : draft.kind === 'configurationItem' ? 'configuration item' : draft.kind} until these are fixed:`,
+    );
+    for (const l of fieldLines) lines.push(`- ${l}`);
+    lines.push('');
+  }
   for (const row of card.rows) lines.push(`${row.label}: ${row.value}`);
 
   const a = draft.args;
-  if (draft.kind === 'ticket') {
+  if (draft.kind === 'company' || draft.kind === 'contact' || draft.kind === 'configurationItem') {
+    const shown = new Set(card.rows.flatMap((r) => r.keys));
+    for (const [k, v] of Object.entries(a)) if (!shown.has(k)) lines.push(`${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`);
+  } else if (draft.kind === 'ticket') {
     lines.push(`Title: ${a.title ?? '(none)'}`);
     lines.push(`Description: ${a.description ?? '(none)'}`);
     lines.push(`Status: ${labelFor(card.options.status ?? [], a.status) ?? DEFAULT_WORK_TYPE_NAME}`);
@@ -596,9 +881,10 @@ export function formatPreviewText(draft: ConfirmDraft): string {
     if (a.internalNotes) lines.push(`Internal notes: ${a.internalNotes}`);
   }
 
-  if (draft.errors.length > 0) {
+  const otherErrors = draft.errors.filter((e) => !fieldLines.includes(e));
+  if (otherErrors.length > 0) {
     lines.push('', 'Autotask would reject this as it stands:');
-    for (const e of draft.errors) lines.push(`- ${e}`);
+    for (const e of otherErrors) lines.push(`- ${e}`);
   }
   if (draft.warnings.length > 0) {
     lines.push('', 'Warnings:');

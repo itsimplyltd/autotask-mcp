@@ -1,8 +1,8 @@
 /**
  * Iframe bridge + renderer for the Autotask confirmation card (MCP Apps,
- * SEP-1865). One static card for both `kind: "ticket"` and
- * `kind: "timeEntry"`; the draft arrives as the result of
- * autotask_preview_ticket / autotask_preview_time_entry (data._card).
+ * SEP-1865). One static card for every `kind` (ticket, timeEntry, company,
+ * contact, configurationItem); the draft arrives as the result of the matching
+ * autotask_preview_* tool (data._card).
  *
  * Confirm calls autotask_create_ticket / autotask_create_time_entry through
  * app.callServerTool, sending ONLY that tool's own arguments (see
@@ -16,6 +16,7 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 import {
   CREATE_TOOL_FOR_KIND,
+  READ_ONLY_KINDS,
   blockingProblems,
   buildConfirmPayload,
   endTimeAfter,
@@ -62,6 +63,8 @@ interface ConfirmCard {
   workTypeKey?: "billingCodeID" | "category";
   /** Create-argument keys Autotask requires: no "Autotask default" (omit the key) option for these. */
   required?: string[];
+  /** Missing/invalid fields from Autotask's field information, by label and name. Confirm stays disabled while any remain. */
+  fieldProblems?: string[];
 }
 
 const brand: Brand = window.__BRAND__ ?? {};
@@ -200,9 +203,11 @@ function render(card: ConfirmCard): void {
   const hint = el(
     "p",
     "hint",
-    card.rows.length > 0
-      ? "To change any of the names above, say so in the chat and a new preview will be made."
-      : null,
+    READ_ONLY_KINDS.includes(card.kind)
+      ? "To change anything here, say so in the chat and a new preview will be made."
+      : card.rows.length > 0
+        ? "To change any of the names above, say so in the chat and a new preview will be made."
+        : null,
   );
 
   // Editable fields, per kind.
@@ -231,7 +236,7 @@ function render(card: ConfirmCard): void {
       status: chosen(statusSel, stat)?.id as number | null | undefined,
       dueDateTime: due.value,
     });
-  } else {
+  } else if (card.kind === "timeEntry") {
     const a = card.args;
     const date = input("date", str(a.dateWorked).slice(0, 10));
     const hours = input("number", str(a.hoursWorked), { step: "0.25", min: "0" });
@@ -285,6 +290,9 @@ function render(card: ConfirmCard): void {
       }
       return edits;
     };
+  } else {
+    // Company, contact, configuration item: read-only. Change a value in the chat and preview again.
+    readEdits = (): TicketEdits => ({});
   }
 
   const confirm = el("button", "btn", "Confirm") as HTMLButtonElement;
@@ -300,12 +308,19 @@ function render(card: ConfirmCard): void {
   // due date, for example, frees Confirm.
   function refresh(): void {
     if (phase !== "editing") return;
+    const fieldProblems = card.fieldProblems ?? [];
     const problems = blockingProblems(card.kind, currentPayload());
     messages.replaceChildren(
+      ...(fieldProblems.length > 0
+        ? [
+            el("div", "msg msg--error", "Confirm will fail until these are fixed. Ask in the chat, then preview again:"),
+            ...fieldProblems.map((p) => el("div", "msg msg--error", p)),
+          ]
+        : []),
       ...card.warnings.map((w) => el("div", "msg msg--warn", w)),
       ...problems.map((p) => el("div", "msg msg--error", p)),
     );
-    confirm.disabled = problems.length > 0;
+    confirm.disabled = problems.length > 0 || fieldProblems.length > 0;
   }
 
   function lock(): void {
@@ -396,6 +411,9 @@ async function describeResult(kind: ConfirmKind, id: number, payload: Record<str
   if (kind === "timeEntry") {
     return `Time entry created: ID ${id}, ${payload.hoursWorked} hours.`;
   }
+  if (kind === "company") return `Company created: ${str(payload.companyName)} (ID ${id}).`;
+  if (kind === "contact") return `Contact created: ${str(payload.firstName)} ${str(payload.lastName)} (ID ${id}).`;
+  if (kind === "configurationItem") return `Configuration item created: ${str(payload.referenceTitle)} (ID ${id}).`;
   // The create tool returns only the new id; read the ticket back for its number.
   try {
     // The ticket number comes from the ticket card in the result's _meta
@@ -418,7 +436,7 @@ async function describeResult(kind: ConfirmKind, id: number, payload: Record<str
 // renders; the model-facing text is still complete.
 function extractCard(result: { _meta?: Record<string, unknown> }): ConfirmCard | null {
   const card = result._meta?.["itsl/card"] as ConfirmCard | undefined;
-  if (card && (card.kind === "ticket" || card.kind === "timeEntry") && card.args) return card;
+  if (card && Object.prototype.hasOwnProperty.call(CREATE_TOOL_FOR_KIND, card.kind) && card.args) return card;
   return null;
 }
 

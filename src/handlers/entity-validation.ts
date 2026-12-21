@@ -16,6 +16,7 @@
 import type { FieldInfo, PicklistValue, UdfDefinition } from '../services/picklist.cache.js';
 import { Logger } from '../utils/logger.js';
 import { TICKET_ARG_KEYS, TIME_ENTRY_ARG_KEYS } from './confirm-payload.js';
+import { humaniseFieldName } from '../utils/required-fields.js';
 
 export type ValidatedEntity = 'Tickets' | 'TimeEntries';
 
@@ -209,7 +210,8 @@ export async function checkEntity(
     if (opts.deferToCard && CARD_CHECKED[entity].has(key)) continue;
 
     const values = field.isPickList ? activeValues(field) : [];
-    let line = `Missing required field "${key}".`;
+    const label = typeof field.label === 'string' && field.label.trim() ? field.label : humaniseFieldName(field.name);
+    let line = `Missing required field "${key}" (${label}).`;
     if (values.length > 0) line += ` Valid values: ${listValues(values)}.`;
     if (!opts.applyDefaults && def) {
       line += ` Autotask's default is ${def.label} (${def.value}); preview first to have it applied and shown.`;

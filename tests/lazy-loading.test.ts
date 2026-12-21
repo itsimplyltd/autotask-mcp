@@ -110,6 +110,9 @@ describe('Lazy Loading - Tool Handler', () => {
     const tools = await handler.listTools();
     const names = tools.map(t => t.name).sort();
     expect(names).toEqual([
+      'autotask_create_company',
+      'autotask_create_configuration_item',
+      'autotask_create_contact',
       'autotask_create_ticket',
       'autotask_create_ticket_note',
       'autotask_create_time_entry',
@@ -117,11 +120,17 @@ describe('Lazy Loading - Tool Handler', () => {
       'autotask_get_ticket_details',
       'autotask_list_categories',
       'autotask_list_category_tools',
+      'autotask_preview_company',
+      'autotask_preview_configuration_item',
+      'autotask_preview_contact',
       'autotask_preview_ticket',
       'autotask_preview_time_entry',
       'autotask_router',
     ]);
-    const appOnly = ['autotask_create_ticket', 'autotask_create_time_entry'];
+    const appOnly = [
+      'autotask_create_ticket', 'autotask_create_time_entry', 'autotask_create_company',
+      'autotask_create_contact', 'autotask_create_configuration_item',
+    ];
     const meta = ['autotask_list_categories', 'autotask_list_category_tools', 'autotask_execute_tool', 'autotask_router'];
     for (const t of tools) {
       const visibility = (t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
