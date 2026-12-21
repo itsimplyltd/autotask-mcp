@@ -298,6 +298,9 @@ export const RECORD_SPECS: Record<RecordKind, RecordSpec> = {
 
   serviceCall: {
     entity: 'ServiceCalls',
+    // Autotask's field is isComplete (1 or 0); the tool argument stays `complete`.
+    apiNames: { complete: 'isComplete' },
+    toApi: (api) => { if (typeof api.isComplete === 'boolean') api.isComplete = api.isComplete ? 1 : 0; },
     fields: [
       { key: 'description', label: 'Description' },
       { key: 'companyID', label: 'Company', show: { ref: 'company' } },
@@ -314,7 +317,8 @@ export const RECORD_SPECS: Record<RecordKind, RecordSpec> = {
 
   expenseReport: {
     entity: 'ExpenseReports',
-    apiNames: { submitterId: 'submitterID' },
+    // Autotask's field is weekEnding; the tool argument stays weekEndingDate.
+    apiNames: { submitterId: 'submitterID', weekEndingDate: 'weekEnding' },
     fields: [
       { key: 'name', label: 'Name' },
       { key: 'submitterId', label: 'Submitter', show: { ref: 'resource' } },
@@ -349,6 +353,8 @@ export const RECORD_SPECS: Record<RecordKind, RecordSpec> = {
 
   ticketCharge: {
     entity: 'TicketCharges',
+    // Autotask's field is isBillableToCompany; the tool argument stays billableToAccount.
+    apiNames: { billableToAccount: 'isBillableToCompany' },
     fields: [
       { key: 'ticketID', label: 'Ticket', show: { ref: 'ticket' } },
       { key: 'name', label: 'Name' },

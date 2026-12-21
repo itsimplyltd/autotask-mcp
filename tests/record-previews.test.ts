@@ -22,6 +22,8 @@ import {
   blockingProblems,
   buildConfirmPayload,
   describeRecordCreated,
+  serviceCallCreatePayload,
+  ticketChargeCreatePayload,
   type RecordKind,
 } from '../src/handlers/confirm-payload';
 import { RequiredFieldsChecker } from '../src/utils/required-fields';
@@ -95,10 +97,10 @@ const META: Record<string, FieldInfo[]> = {
     f('adjustedPrice'), f('invoiceDescription'),
   ],
   ServiceCalls: [
-    req('description'), req('startDateTime'), req('endDateTime'), f('companyID'), f('companyLocationID'), f('complete'),
+    req('description'), req('startDateTime'), req('endDateTime'), f('companyID'), f('companyLocationID'), f('isComplete'),
     pick('status', [['1', 'Scheduled'], ['2', 'Done']]),
   ],
-  ExpenseReports: [req('name'), req('submitterID'), req('weekEndingDate'), f('description')],
+  ExpenseReports: [req('name'), req('submitterID'), req('weekEnding'), f('description')],
   ExpenseItems: [
     req('expenseReportID'), req('description'), req('expenseDate'), req('expenseCurrencyExpenseAmount'),
     req('expenseCategory', { isPickList: true, picklistValues: [{ value: '3', label: 'Travel', isActive: true }, { value: '4', label: 'Old category', isActive: false }] }),
@@ -109,7 +111,7 @@ const META: Record<string, FieldInfo[]> = {
     req('ticketID'), req('name'),
     req('chargeType', { isPickList: true, picklistValues: [{ value: '4', label: 'Operational', isActive: true }, { value: '5', label: 'Old type', isActive: false }] }),
     f('description'), f('unitQuantity'), f('unitPrice'), f('unitCost'), f('datePurchased'), f('productID'), f('billingCodeID'),
-    f('billableToAccount'), pick('status', [['1', 'New']]),
+    f('isBillableToCompany'), pick('status', [['1', 'New']]),
   ],
 };
 
@@ -411,16 +413,24 @@ describe('preview drafts', () => {
       expect(draft.warnings.join(' ')).toMatch(/exactly one of serviceID, productID and serviceBundleID/);
     });
 
-    it('reports a field Autotask does not have', async () => {
+    it('expense report: Autotask\'s weekEnding is judged on the weekEndingDate argument', async () => {
+    const { service } = fakeService();
+    const without = await buildRecordDraft('expenseReport', { name: 'N', submitterId: 12 }, deps(service));
+    expect(without._card.fieldProblems).toEqual(['Missing required field: Week Ending (weekEnding).']);
+    const withDate = await buildRecordDraft('expenseReport', { name: 'N', submitterId: 12, weekEndingDate: '2027-01-10' }, deps(service));
+    expect(withDate._card.fieldProblems).toBeUndefined();
+  });
+
+  it('reports a field Autotask does not have', async () => {
       const { service } = fakeService();
       const draft = await buildRecordDraft('ticketCharge', { ticketID: 1, name: 'N', chargeType: 4, bogus: 1 } as any, deps(service));
       // bogus is not a create argument, so it is dropped; the preview sends only the tool's own keys.
       expect(draft.args).toEqual({ ticketID: 1, name: 'N', chargeType: 4 });
       const meta = META.TicketCharges!;
-      META.TicketCharges = meta.filter((x) => x.name !== 'billableToAccount');
+      META.TicketCharges = meta.filter((x) => x.name !== 'isBillableToCompany');
       try {
         const d2 = await buildRecordDraft('ticketCharge', { ticketID: 1, name: 'N', chargeType: 4, billableToAccount: true }, deps(service));
-        expect(d2._card.fieldProblems).toEqual(['Unknown field: billableToAccount is not a field Autotask has on this record.']);
+        expect(d2._card.fieldProblems).toEqual(['Unknown field: isBillableToCompany is not a field Autotask has on this record.']);
       } finally {
         META.TicketCharges = meta;
       }
@@ -463,6 +473,36 @@ describe('the confirm payload', () => {
       void _omitted;
       expect(blockingProblems(kind, rest)).toHaveLength(1);
     }
+  });
+});
+
+describe('create payloads use Autotask\'s field names', () => {
+  it('service call: complete is sent as isComplete (1 or 0), never as complete', () => {
+    expect(serviceCallCreatePayload({ description: 'd', complete: true })).toEqual({ description: 'd', isComplete: 1 });
+    expect(serviceCallCreatePayload({ complete: false })).toEqual({ isComplete: 0 });
+    expect(serviceCallCreatePayload({ description: 'd' })).toEqual({ description: 'd' });
+    expect(Object.keys(serviceCallCreatePayload({ complete: true }))).not.toContain('complete');
+  });
+
+  it('ticket charge: billableToAccount is sent as isBillableToCompany, never as billableToAccount', () => {
+    expect(ticketChargeCreatePayload({ name: 'n', billableToAccount: true })).toEqual({ name: 'n', isBillableToCompany: true });
+    expect(ticketChargeCreatePayload({ name: 'n', billableToAccount: false })).toEqual({ name: 'n', isBillableToCompany: false });
+    expect(ticketChargeCreatePayload({ name: 'n' })).toEqual({ name: 'n' });
+  });
+
+  it.each([
+    ['autotask_create_service_call', 'createServiceCall', { description: 'd', startDateTime: 'a', endDateTime: 'b', companyID: 1, complete: true }, { isComplete: 1 }, 'complete'],
+    ['autotask_create_ticket_charge', 'createTicketCharge', { ticketID: 1, name: 'n', chargeType: 1, billableToAccount: true }, { isBillableToCompany: true }, 'billableToAccount'],
+  ] as const)('%s hands the service the mapped payload', async (tool, method, args, expected, dropped) => {
+    const service = new AutotaskService(config, logger);
+    const spy = jest.spyOn(service, method as any).mockResolvedValue(5 as never);
+    const handler = new AutotaskToolHandler(service, logger);
+    const result = await handler.callTool(tool, { ...args });
+    expect(result.isError).toBeFalsy();
+    const sent = spy.mock.calls[0]![0] as Record<string, unknown>;
+    expect(sent).toMatchObject(expected);
+    expect(sent).not.toHaveProperty(dropped);
+    jest.restoreAllMocks();
   });
 });
 

@@ -25,7 +25,7 @@ import { RequiredFieldsChecker, describeFieldCheck } from '../utils/required-fie
 import { vendorStatus } from '../utils/vendor-error.js';
 import { buildTicketSearchParams } from './intent-router.js';
 import { markUntrustedContent } from '../utils/untrusted-content.js';
-import { CONFIGURATION_ITEM_ARG_KEYS, PREVIEW_TOOL_FOR_KIND, RECORD_KINDS, normaliseDateTime } from './confirm-payload.js';
+import { CONFIGURATION_ITEM_ARG_KEYS, PREVIEW_TOOL_FOR_KIND, RECORD_KINDS, normaliseDateTime, serviceCallCreatePayload, ticketChargeCreatePayload } from './confirm-payload.js';
 import { buildRecordDraft } from './record-previews.js';
 import { validateToolArguments } from '../utils/arg-validation.js';
 
@@ -1360,7 +1360,7 @@ export class AutotaskToolHandler {
         return { result: r, message: `Found ${r.length} ticket charges` };
       }],
       ['autotask_create_ticket_charge', async (a) => {
-        const id = await s.createTicketCharge(a);
+        const id = await s.createTicketCharge(ticketChargeCreatePayload(a));
         return { result: id, message: `Successfully created ticket charge with ID: ${id}` };
       }],
       ['autotask_update_ticket_charge', async (a) => {
@@ -1395,7 +1395,7 @@ export class AutotaskToolHandler {
         return { result: r, message: `Found ${r.length} service calls` };
       }],
       ['autotask_create_service_call', async (a) => {
-        const id = await s.createServiceCall(a);
+        const id = await s.createServiceCall(serviceCallCreatePayload(a));
         return { result: id, message: `Successfully created service call with ID: ${id}` };
       }],
       ['autotask_update_service_call', async (a) => {

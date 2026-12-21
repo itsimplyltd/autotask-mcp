@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- **Service call and ticket charge creates sent field names Autotask does not have.** `autotask_create_service_call` now sends its `complete` argument as Autotask's `isComplete` (1 or 0), and `autotask_create_ticket_charge` sends `billableToAccount` as `isBillableToCompany`; the tool arguments are unchanged. The previews check the mapped payload, and `autotask_preview_expense_report` checks Autotask's `weekEnding` field.
+
 ### Added
 
 - **Confirmation-card previews for twelve more create tools.** `autotask_preview_opportunity`, `_quote`, `_quote_item`, `_project`, `_phase`, `_task`, `_contract`, `_contract_service`, `_service_call`, `_expense_report`, `_expense_item` and `_ticket_charge` take the same arguments as their create tools (none mandatory), write nothing, and return a confirmation card the user presses Confirm on. Each runs the shared required-fields check against Autotask's own field information (judging the payload the create call would really send, including its renames and defaults), resolves ids to names (company, contact, resource, project, contract, quote, opportunity, ticket, expense report, service, product, location) and shows every supplied argument. The create tools are now listed app-only in lazy mode, like the earlier card tools, and their descriptions point at the preview. Previews flag dates in the wrong order and, for quote items, none or several item references.

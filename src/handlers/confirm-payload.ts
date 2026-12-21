@@ -598,3 +598,23 @@ export function otherFieldRows(
     .filter((k) => !covered.has(k))
     .map((k) => ({ label: k, value: displayValue(payload[k]) }));
 }
+
+/**
+ * The service call create payload as Autotask names it: the tool's boolean
+ * `complete` is Autotask's `isComplete` (a short, 1 or 0). Autotask has no
+ * `complete` field.
+ */
+export function serviceCallCreatePayload(args: Record<string, any>): Record<string, any> {
+  const { complete, ...rest } = args;
+  return complete === undefined || complete === null ? rest : { ...rest, isComplete: complete === true || complete === 1 ? 1 : 0 };
+}
+
+/**
+ * The ticket charge create payload as Autotask names it: the tool's
+ * `billableToAccount` is Autotask's `isBillableToCompany`. Neither
+ * `billableToAccount` nor `isBillableToAccount` exists on TicketCharges.
+ */
+export function ticketChargeCreatePayload(args: Record<string, any>): Record<string, any> {
+  const { billableToAccount, ...rest } = args;
+  return billableToAccount === undefined || billableToAccount === null ? rest : { ...rest, isBillableToCompany: billableToAccount };
+}
