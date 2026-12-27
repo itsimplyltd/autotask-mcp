@@ -77,6 +77,13 @@ describe('autotask_update_contact', () => {
     expect(r.body().data).toMatchObject({ written: true, verified: true, differences: [] });
   });
 
+  it('sends isActive as the integer Autotask holds, and still verifies it', async () => {
+    const { confirm, write } = setup();
+    const r = await confirm({ id: 7, isActive: false });
+    expect(write).toHaveBeenCalledWith(7, { isActive: 0 });
+    expect(r.body().data).toMatchObject({ written: true, verified: true });
+  });
+
   it('refuses a confirm with no token, a made-up token, or other arguments', async () => {
     const { call, write } = setup();
     const token = (await call({ id: 7, title: 'Director' })).body().data.preview_token;
