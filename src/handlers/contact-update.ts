@@ -116,7 +116,10 @@ export async function updateContactGuarded(a: Args, s: ContactUpdateService): Pr
     if (k === 'userDefinedFields') {
       const changed = udfs.filter((u: any) => `userDefinedFields.${u.name}` in changes);
       if (changed.length > 0) updates[k] = changed;
-    } else if (k in changes) updates[k] = wanted[k];
+    } else if (k in changes) {
+      // isActive is an integer on contacts, although the tool takes true or false.
+      updates[k] = k === 'isActive' ? Number(plain(wanted[k])) : wanted[k];
+    }
   }
   await s.updateContact(id, updates);
 

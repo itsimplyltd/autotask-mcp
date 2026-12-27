@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- **Creating a contact failed with "Missing Required Field: isActive".** `autotask_create_contact` now creates the contact as active, and `autotask_update_contact` sends `isActive` as the integer Autotask uses (1 or 0).
 - **Service call and ticket charge creates sent field names Autotask does not have.** `autotask_create_service_call` now sends its `complete` argument as Autotask's `isComplete` (1 or 0), and `autotask_create_ticket_charge` sends `billableToAccount` as `isBillableToCompany`; the tool arguments are unchanged. The previews check the mapped payload, and `autotask_preview_expense_report` checks Autotask's `weekEnding` field.
 
 ### Added

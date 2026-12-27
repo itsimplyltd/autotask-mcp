@@ -401,7 +401,8 @@ export class AutotaskService {
       if (companyID === undefined || companyID === null) {
         throw new Error('Cannot create contact: companyID is required (contacts are created under their company)');
       }
-      const id = await http.childCreate('Companies', companyID, 'Contacts', contact);
+      // Autotask requires isActive, an integer on contacts, and rejects a create without it.
+      const id = await http.childCreate('Companies', companyID, 'Contacts', { isActive: 1, ...contact });
       this.logger.info(`Contact created with ID: ${id}`);
       return id;
     } catch (error) {

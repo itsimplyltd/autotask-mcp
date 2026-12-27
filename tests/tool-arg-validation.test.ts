@@ -339,6 +339,8 @@ describe('createContact uses the Companies/{id}/Contacts child route', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toMatch(/\/Companies\/614\/Contacts$/);
     expect(init.method).toBe('POST');
+    // Autotask rejects a contact create without isActive, which is an integer on contacts.
+    expect(JSON.parse(String(init.body))).toMatchObject({ firstName: 'A', lastName: 'B', isActive: 1 });
   });
 
   it('accepts companyID 0 (the root company)', async () => {
