@@ -2,7 +2,7 @@
 
 ### Changed
 
-- **`autotask_update_contact` previews before it writes.** A plain call now returns the contact, its company, each change before and after, and a `preview_token`; writing needs `confirm: true` with that token, and is refused if the contact or the arguments changed in between. The contact is read back afterwards. Changing an email address or phone number, or creating a contact with one, warns that the details should be confirmed with the client. Fields not in the tool's schema are refused instead of being passed on, and `autotask_raw_request` can no longer create, change or delete contacts.
+- **`autotask_update_contact` previews before it writes.** A plain call now returns the contact, its company, each change before and after, and a `preview_token`; writing needs `confirm: true` with that token, and is refused if the contact or the arguments changed in between. The contact is read back afterwards. Changing an email address or phone number, or creating a contact with one, warns that the details should be confirmed with the client. Fields not in the tool's schema are refused instead of being passed on, and `autotask_raw_request` can no longer create, change or delete contacts. Raw paths with control characters are refused, and a raw write path must be plain segments.
 
 ### Fixed
 

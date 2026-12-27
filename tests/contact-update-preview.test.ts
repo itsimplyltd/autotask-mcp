@@ -5,10 +5,11 @@ jest.mock('autotask-node', () => ({
 }));
 
 import { AutotaskToolHandler } from '../src/handlers/tool.handler';
-import { CONTACT_IDENTITY_WARNING, CONTACT_UPDATE_FIELDS, rawContactWriteRefusal } from '../src/handlers/contact-update';
+import { CONTACT_IDENTITY_WARNING, CONTACT_UPDATE_FIELDS, rawContactWriteRefusal, updateContactGuarded } from '../src/handlers/contact-update';
 import { buildContactDraft } from '../src/handlers/confirm.builder';
 import { TOOL_DEFINITIONS } from '../src/handlers/tool.definitions';
 import { AutotaskService } from '../src/services/autotask.service';
+import { AutotaskHttpClient } from '../src/services/autotask-http';
 import { Logger } from '../src/utils/logger';
 import type { McpServerConfig } from '../src/types/mcp';
 
@@ -102,6 +103,25 @@ describe('autotask_update_contact', () => {
     expect(spaced.body().data.verified).toBe(true);
   });
 
+  it('refuses a confirm when the contact moved to another company since the preview', async () => {
+    const { call, state, write } = setup();
+    const token = (await call({ id: 7, title: 'Director' })).body().data.preview_token;
+    state.held = { ...HELD, companyID: 901 };
+    expect((await call({ id: 7, title: 'Director', confirm: true, preview_token: token })).text).toContain('changed since');
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [[{ name: 'Badge', value: '1' }, { name: 'Badge', value: '2' }], 'more than once'],
+    [[{ name: 'Badge', value: '1' }, { name: ' badge', value: '2' }], 'more than once'],
+    [[{ name: 'Badge', value: '1', extra: 'x' }], '{ name, value }'],
+  ])('refuses custom fields the preview could not show in full: %j', async (userDefinedFields, why) => {
+    const { write } = setup();
+    const service: any = { getContact: async () => HELD, getCompany: async () => null, updateContact: write };
+    await expect(updateContactGuarded({ id: 7, userDefinedFields }, service)).rejects.toThrow(why);
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it('refuses fields that are not in its schema, and works the same through autotask_execute_tool', async () => {
     const { call, write } = setup();
     for (const key of ['emailAddress2', 'faxNumber', 'alternatePhone', 'companyID']) {
@@ -132,6 +152,25 @@ describe('contact writes through autotask_raw_request', () => {
 
   it.each([['GET', '/Contacts/7'], ['POST', '/Contacts/query'], ['POST', '/Contacts/query/count'], ['PATCH', '/Tickets'], ['POST', '/Tickets/5/AdditionalContacts']])('allows %s %s', (method, path) => {
     expect(rawContactWriteRefusal(method, path)).toBeNull();
+  });
+});
+
+describe('raw request paths are sent as they were checked', () => {
+  const send = async (method: string, path: string) => {
+    const http = new AutotaskHttpClient('u', 's', 'c', 'https://webservices2.autotask.net/ATServicesRest/', logger);
+    const request = jest.spyOn(http as any, 'request').mockResolvedValue({});
+    jest.spyOn(http as any, 'baseUrl').mockResolvedValue('https://webservices2.autotask.net/ATServicesRest/v1.0');
+    try { await http.rawRequest(method, path, {}); } catch { /* refused */ }
+    return request.mock.calls.length > 0;
+  };
+  it.each(['/Con\ttacts', '/Con\ntacts', '/Con\rtacts', '/Contacts\u0000', '/Contacts ', '/Contacts.', '/%2543ontacts', '/Contacts%20', '/Con-tacts', '/Contacts;x'])('refuses PATCH %j', async (path) => {
+    expect(await send('PATCH', path)).toBe(false);
+  });
+  it.each(['/Ticket\tHistory/query', '/Tickets/1\n', '/Tickets/1 '])('refuses GET %j', async (path) => {
+    expect(await send('GET', path)).toBe(false);
+  });
+  it.each([['PATCH', '/Tickets'], ['POST', '/Tickets/5/AdditionalContacts'], ['POST', '/Companies/query/next?paging=%7B%7D'], ['GET', '/Tickets/query?search=%7B%7D']])('sends %s %s', async (method, path) => {
+    expect(await send(method, path)).toBe(true);
   });
 });
 

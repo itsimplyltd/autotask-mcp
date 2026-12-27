@@ -71,6 +71,9 @@ export async function updateContactGuarded(a: Args, s: ContactUpdateService): Pr
   if (udfs !== undefined && (!Array.isArray(udfs) || udfs.some((u: any) => typeof u?.name !== 'string' || Object.keys(u).some((k) => k !== 'name' && k !== 'value')))) {
     throw new Error('userDefinedFields must be a list of { name, value }. Nothing was written.');
   }
+  if (udfs !== undefined && new Set(udfs.map((u: any) => u.name.trim().toLowerCase())).size !== udfs.length) {
+    throw new Error('userDefinedFields names the same field more than once. Nothing was written.');
+  }
   if (confirm !== undefined && typeof confirm !== 'boolean') throw new Error('confirm must be true or false. Nothing was written.');
 
   const wanted: Args = {};
