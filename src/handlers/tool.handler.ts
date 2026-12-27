@@ -27,6 +27,7 @@ import { buildTicketSearchParams } from './intent-router.js';
 import { markUntrustedContent } from '../utils/untrusted-content.js';
 import { CONFIGURATION_ITEM_ARG_KEYS, PREVIEW_TOOL_FOR_KIND, RECORD_KINDS, normaliseDateTime, serviceCallCreatePayload, ticketChargeCreatePayload } from './confirm-payload.js';
 import { buildRecordDraft } from './record-previews.js';
+import { rawContactWriteRefusal, updateContactGuarded } from './contact-update.js';
 import { validateToolArguments } from '../utils/arg-validation.js';
 
 // Deprecated arguments that a handler rejects with its own, more helpful
@@ -1250,7 +1251,7 @@ export class AutotaskToolHandler {
         const id = await s.createContact(a); return { result: id, message: `Successfully created contact with ID: ${id}` };
       }],
       ['autotask_update_contact', async (a) => {
-        await s.updateContact(a.id, a); return { result: undefined, message: `Successfully updated contact ID: ${a.id}` };
+        return updateContactGuarded(a, s);
       }],
 
       // Tickets
@@ -1706,6 +1707,8 @@ export class AutotaskToolHandler {
 
       // Raw REST passthrough (escape hatch)
       ['autotask_raw_request', async (a) => {
+        const refusal = rawContactWriteRefusal(a.method, a.path);
+        if (refusal) throw new Error(refusal);
         const r = await s.rawRequest(a.method, a.path, a.body, a.queryParams);
         return { result: r, message: `Autotask ${a.method} ${a.path} completed` };
       }],
@@ -2329,7 +2332,7 @@ export class AutotaskToolHandler {
       } else if (Array.isArray(result)) {
         const enhanced = await this.enhanceItems(result);
         responseText = JSON.stringify({ message, data: enhanced });
-      } else if (markName === 'autotask_update_configuration_item') {
+      } else if (markName === 'autotask_update_configuration_item' || markName === 'autotask_update_contact') {
         // A before/after report: nothing to name, so skip the company/resource enrichment.
         responseText = JSON.stringify({ message, data: result });
       } else if (result && typeof result === 'object' && !Array.isArray(result)) {

@@ -9,6 +9,7 @@
 // (see confirm-payload.ts for the card's side of that contract). The `_card`
 // adds display-only material: names, option lists and warnings.
 
+import { CONTACT_IDENTITY_WARNING } from './contact-update.js';
 import { AutotaskService } from '../services/autotask.service.js';
 import { PicklistCache } from '../services/picklist.cache.js';
 import { Logger } from '../utils/logger.js';
@@ -777,6 +778,8 @@ export async function buildContactDraft(input: Record<string, any>, deps: DraftD
   if (args.emailAddress !== undefined) rows.push({ label: 'Email', value: String(args.emailAddress), keys: ['emailAddress'] });
   if (args.phone !== undefined) rows.push({ label: 'Phone', value: String(args.phone), keys: ['phone'] });
   if (args.title !== undefined) rows.push({ label: 'Job title', value: String(args.title), keys: ['title'] });
+
+  if ([args.emailAddress, args.phone].some((v) => typeof v === 'string' && v.trim() !== '')) warnings.push(CONTACT_IDENTITY_WARNING);
 
   if (args.companyID !== undefined && typeof args.emailAddress === 'string' && args.emailAddress.trim() !== '') {
     const found = await safely(

@@ -422,7 +422,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_update_contact',
-    description: 'Update contact record. Only provided fields are changed.',
+    description: 'Update contact record. Only provided fields are changed. PREVIEW BY DEFAULT: returns the contact, its company, each change before and after, warnings and a preview_token, and writes nothing. To write, call again with the same arguments plus confirm=true and that preview_token; refused if the contact or the arguments changed since. The contact is read back afterwards. Change an email address or phone number only when a person has confirmed it with the client.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -485,6 +485,14 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         primaryContact: {
           type: 'boolean',
           description: 'Whether this contact is the primary contact for their company'
+        },
+        confirm: {
+          type: 'boolean',
+          description: 'Set true to write; requires preview_token. Default false returns a preview only.'
+        },
+        preview_token: {
+          type: 'string',
+          description: 'Required with confirm=true: the preview_token returned by a preview with the same arguments.'
         },
         userDefinedFields: {
           type: 'array',
@@ -4013,7 +4021,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_raw_request',
-    description: 'Escape hatch for Autotask REST endpoints not yet wrapped by a typed tool. Prefer typed tools. The path is relative to the zone v1.0 base (https://webservices<N>.autotask.net/ATServicesRest/v1.0) and must not start with /v1.0. Searches are POST /{Entity}/query with a body of {"filter":[...]}. Example: POST /Companies/query {"filter":[{"op":"eq","field":"id","value":175}]}. Auth headers are added automatically. queryParams is a flat object of string/number/boolean values appended to the path.',
+    description: 'Escape hatch for Autotask REST endpoints not yet wrapped by a typed tool. Prefer typed tools. It cannot create, change or delete contacts. The path is relative to the zone v1.0 base (https://webservices<N>.autotask.net/ATServicesRest/v1.0) and must not start with /v1.0. Searches are POST /{Entity}/query with a body of {"filter":[...]}. Example: POST /Companies/query {"filter":[{"op":"eq","field":"id","value":175}]}. Auth headers are added automatically. queryParams is a flat object of string/number/boolean values appended to the path.',
     inputSchema: {
       type: 'object',
       properties: {
