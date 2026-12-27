@@ -507,6 +507,20 @@ function assertSafeRelativePath(path: string): void {
   }
 }
 
+// fetch's URL parser drops tabs and line breaks anywhere in a URL, and control characters and spaces
+// at its end, so a path can be sent as something other than what was checked. No path may hold them,
+// and a write path may only be plain segments (/Entity, /Entity/123/Child), so that a check on the
+// path as written is a check on the path as sent.
+function assertPlainPath(method: string, path: string): void {
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(path) || path !== path.trim()) {
+    throw new Error('Autotask rawRequest: path must not contain control characters, or start or end with a space');
+  }
+  if (method !== 'GET' && !/^(\/[A-Za-z0-9_]+)+\/?$/.test(path.split('?')[0] ?? '')) {
+    throw new Error('Autotask rawRequest: the path of a write must be plain segments of letters, digits and underscores');
+  }
+}
+
 // ITSL GW-001 (10 Oct 2026): on a non-GET, a '?' or '#' (raw or percent-encoded)
 // let a write endpoint pass a gateway check that matched the path's end against
 // /query. GETs keep query strings. The one query a non-GET may carry is Autotask
@@ -885,6 +899,7 @@ export class AutotaskHttpClient {
     }
     assertSafeRelativePath(path);
     assertNoQueryInWritePath(upperMethod, path);
+    assertPlainPath(upperMethod, path);
     // Usage signal only: method + endpoint shape. IDs, query strings and
     // bodies are dropped so no customer data reaches the logs.
     this.logger.info(`Autotask raw request ${upperMethod} ${rawRequestPathShape(path)}`);

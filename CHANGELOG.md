@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- **`autotask_update_contact` previews before it writes.** A plain call now returns the contact, its company, each change before and after, and a `preview_token`; writing needs `confirm: true` with that token, and is refused if the contact or the arguments changed in between. The contact is read back afterwards. Changing an email address or phone number, or creating a contact with one, warns that the details should be confirmed with the client. Fields not in the tool's schema are refused instead of being passed on, and `autotask_raw_request` can no longer create, change or delete contacts. Raw paths with control characters are refused, and a raw write path must be plain segments.
+
 ### Fixed
 
 - **Service call and ticket charge creates sent field names Autotask does not have.** `autotask_create_service_call` now sends its `complete` argument as Autotask's `isComplete` (1 or 0), and `autotask_create_ticket_charge` sends `billableToAccount` as `isBillableToCompany`; the tool arguments are unchanged. The previews check the mapped payload, and `autotask_preview_expense_report` checks Autotask's `weekEnding` field.
