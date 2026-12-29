@@ -1605,7 +1605,8 @@ export class AutotaskService {
     const http = await this.ensureClient();
     try {
       this.logger.debug('Creating contract service:', cs);
-      const id = await http.create('ContractServices', cs);
+      // ContractServices is a child of Contracts: writes use the parent route.
+      const id = await http.childCreate('Contracts', cs.contractID, 'Services', cs);
       this.logger.info(`ContractService created with ID: ${id}`);
       return id;
     } catch (error) {
@@ -1618,7 +1619,7 @@ export class AutotaskService {
     const http = await this.ensureClient();
     try {
       this.logger.debug(`Updating contract service ${id}:`, updates);
-      await http.update('ContractServices', id, updates);
+      await http.childUpdate('Contracts', updates.contractID, 'Services', id, updates);
       this.logger.info(`ContractService ${id} updated successfully`);
     } catch (error) {
       this.logger.error(`Failed to update contract service ${id}:`, error);
