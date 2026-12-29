@@ -695,6 +695,9 @@ export const TOOL_DEFINITIONS: McpTool[] = [
           type: 'number',
           description: 'Project ID to associate the ticket with. Links the ticket to an existing project.'
         },
+        contractID: { type: 'number', description: 'Contract ID to bill the ticket against' },
+        companyLocationID: { type: 'number', description: 'Company location ID for the ticket' },
+        configurationItemID: { type: 'number', description: 'Configuration item (device/asset) ID to link to the ticket' },
         ticketAdditionalContacts: {
           type: 'array',
           items: { type: 'number' },
@@ -781,6 +784,27 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         resolution: {
           type: 'string',
           description: 'Ticket-level resolution text. This is the Resolution field on the ticket itself, NOT a ticket note.'
+        },
+        companyID: { type: 'number', description: 'Company ID to move the ticket to' },
+        companyLocationID: { type: 'number', description: 'Company location ID' },
+        queueID: { type: 'number', description: 'Queue ID (use autotask_list_queues to find valid IDs)' },
+        serviceLevelAgreementID: { type: 'number', description: 'Service Level Agreement (SLA) ID' },
+        source: { type: 'number', description: 'Ticket source ID (picklist)' },
+        ticketType: { type: 'number', description: 'Ticket type ID (picklist)' },
+        configurationItemID: { type: 'number', description: 'Configuration item (device/asset) ID to link to the ticket' },
+        contractID: { type: 'number', description: 'Contract ID to bill the ticket against' },
+        contractServiceID: { type: 'number', description: 'Contract service (service line on the contract) ID' },
+        userDefinedFields: {
+          type: 'array',
+          description: 'User-defined (custom) fields to set, as an array of { name, value } objects. Only the named fields are changed.',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'UDF name' },
+              value: { type: 'string', description: 'UDF value (stringified)' }
+            },
+            required: ['name', 'value']
+          }
         }
       },
       required: ['ticketId']
@@ -960,6 +984,27 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         }
       },
       required: ['ticketId', 'chargeId']
+    }
+  },
+
+  {
+    name: 'autotask_create_ticket_secondary_resource',
+    description: 'Add a secondary resource to a ticket.',
+    annotations: {
+      title: 'Add ticket secondary resource',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ticketID: { type: 'number', description: 'Ticket ID' },
+        resourceID: { type: 'number', description: 'Resource ID to add' },
+        roleID: { type: 'number', description: 'Role ID the resource works in (see autotask_search_resource_roles)' }
+      },
+      required: ['ticketID', 'resourceID', 'roleID']
     }
   },
 
@@ -1150,7 +1195,12 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         internalNotes: {
           type: 'string',
           description: 'Internal notes for the time entry'
-        }
+        },
+        contractID: { type: 'number', description: 'Contract ID to bill the time against' },
+        contractServiceID: { type: 'number', description: 'Contract service (service line on the contract) ID' },
+        billingCodeID: { type: 'number', description: 'Work type (billing code) ID' },
+        showOnInvoice: { type: 'boolean', description: 'Whether the entry is shown on the invoice' },
+        isNonBillable: { type: 'boolean', description: 'Whether the entry is non-billable' }
       },
       required: ['id']
     }
@@ -1296,6 +1346,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
           type: 'number',
           description: 'Estimated time for the project, in hours'
         },
+        contractID: { type: 'number', description: 'Contract ID the project is billed against' },
         userDefinedFields: {
           type: 'array',
           description: 'User-defined field values to set on the project (Autotask REST-native shape)',
@@ -1434,6 +1485,29 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         }
       },
       required: ['ticketId', 'description', 'noteType', 'publish']
+    }
+  },
+  {
+    name: 'autotask_update_ticket_note',
+    description: 'Update an existing note on a ticket. Only the supplied fields are changed. At least one of title, description, noteType or publish is required.',
+    annotations: {
+      title: 'Update ticket note',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ticketId: { type: 'number', description: 'The ticket ID the note belongs to' },
+        noteId: { type: 'number', description: 'The ID of the note to update' },
+        title: { type: 'string', description: 'Note title' },
+        description: { type: 'string', description: 'Note content' },
+        noteType: { type: 'number', description: 'Note type ID (picklist; see autotask_get_field_info with entityType "TicketNotes")' },
+        publish: { type: 'number', description: 'Publish visibility ID (picklist; controls client visibility; see autotask_get_field_info with entityType "TicketNotes")' }
+      },
+      required: ['ticketId', 'noteId']
     }
   },
 
@@ -1907,6 +1981,27 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         }
       },
       required: ['ticketId', 'title', 'data']
+    }
+  },
+  {
+    name: 'autotask_delete_ticket_attachment',
+    description:
+      '⚠ DESTRUCTIVE — IRREVERSIBLE. Permanently deletes an attachment from a ticket. ' +
+      'This action cannot be undone. Confirm with the user before invoking.',
+    annotations: {
+      title: 'Delete ticket attachment (irreversible)',
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ticketId: { type: 'number', description: 'The parent ticket ID' },
+        attachmentId: { type: 'number', description: 'The attachment ID to delete' }
+      },
+      required: ['ticketId', 'attachmentId']
     }
   },
 
@@ -2446,6 +2541,61 @@ export const TOOL_DEFINITIONS: McpTool[] = [
       required: []
     }
   },
+  {
+    name: 'autotask_create_service',
+    description: 'Create a service in the service catalogue.',
+    annotations: {
+      title: 'Create service',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Service name' },
+        description: { type: 'string', description: 'Service description' },
+        sku: { type: 'string', description: 'SKU' },
+        billingCodeID: { type: 'number', description: 'Billing code ID' },
+        periodType: { type: 'number', description: 'Billing period ID (picklist; see autotask_get_field_info with entityType "Services")' },
+        unitPrice: { type: 'number', description: 'Unit price' },
+        unitCost: { type: 'number', description: 'Unit cost' },
+        markupRate: { type: 'number', description: 'Markup rate' },
+        invoiceDescription: { type: 'string', description: 'Description shown on invoices' },
+        isActive: { type: 'boolean', description: 'Whether the service is active' }
+      },
+      required: ['name', 'billingCodeID', 'periodType', 'unitPrice']
+    }
+  },
+  {
+    name: 'autotask_update_service',
+    description: 'Update a service in the service catalogue. Only the supplied fields are changed. At least one field besides id is required.',
+    annotations: {
+      title: 'Update service',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'The ID of the service to update' },
+        name: { type: 'string', description: 'Service name' },
+        description: { type: 'string', description: 'Service description' },
+        sku: { type: 'string', description: 'SKU' },
+        billingCodeID: { type: 'number', description: 'Billing code ID' },
+        periodType: { type: 'number', description: 'Billing period ID (picklist)' },
+        unitPrice: { type: 'number', description: 'Unit price' },
+        unitCost: { type: 'number', description: 'Unit cost' },
+        markupRate: { type: 'number', description: 'Markup rate' },
+        invoiceDescription: { type: 'string', description: 'Description shown on invoices' },
+        isActive: { type: 'boolean', description: 'Whether the service is active' }
+      },
+      required: ['id']
+    }
+  },
 
   // Service Bundle tools
   {
@@ -2812,7 +2962,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_update_configuration_item',
-    description: 'Update a configuration item. Only the fields you pass are changed (the record is read first and only those fields are sent). Returns the before and after value of each changed field. At least one field besides id is required.',
+    description: 'Update a configuration item. Only the fields you pass are changed (the record is read first and only those fields are sent). Returns the before and after value of each changed field. At least one field besides id is required. Send null for contractID, serviceID, contractServiceID, serviceBundleID, contractServiceBundleID or contactID to clear that link. Autotask refuses a serviceID together with a serviceBundleID, so to move a device from a service to a bundle send serviceID (and contractServiceID) as null with the new bundle.',
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
@@ -2835,7 +2985,14 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         configurationItemCategoryID: { type: 'number', description: 'Configuration item category ID' },
         notes: { type: 'string', description: 'Notes' },
         warrantyExpirationDate: { type: 'string', description: 'Warranty expiration date (ISO 8601)' },
-        productID: { type: 'number', description: 'Product ID' }
+        productID: { type: 'number', description: 'Product ID' },
+        contractID: { type: 'number', description: 'Contract ID; null clears it' },
+        serviceID: { type: 'number', description: 'Service ID; null clears it. Not together with serviceBundleID.' },
+        contractServiceID: { type: 'number', description: 'Contract service ID; null clears it' },
+        serviceBundleID: { type: 'number', description: 'Service bundle ID; null clears it. Not together with serviceID.' },
+        contractServiceBundleID: { type: 'number', description: 'Contract service bundle ID; null clears it' },
+        contactID: { type: 'number', description: 'Contact ID; null clears it' },
+        configurationItemType: { type: 'number', description: 'Configuration item type ID (picklist)' }
       },
       required: ['id']
     }
@@ -3142,7 +3299,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_create_task',
-    description: 'Create a new task in Autotask Preview it with autotask_preview_task first; the user confirms on the card.',
+    description: 'Create a new task in Autotask. When a resource is assigned, Autotask also requires assignedResourceRoleID, departmentID and billingCodeID. Preview it with autotask_preview_task first; the user confirms on the card.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -3181,9 +3338,65 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         endDateTime: {
           type: 'string',
           description: 'Task end date/time (ISO format)'
-        }
+        },
+        assignedResourceRoleID: { type: 'number', description: 'Role ID of the assigned resource (see autotask_search_resource_roles)' },
+        billingCodeID: { type: 'number', description: 'Work type (billing code) ID' },
+        departmentID: { type: 'number', description: 'Department ID' },
+        isTaskBillable: { type: 'boolean', description: 'Whether the task is billable' },
+        phaseID: { type: 'number', description: 'Project phase ID (see autotask_list_phases)' }
       },
       required: ['projectID', 'title', 'status']
+    }
+  },
+  {
+    name: 'autotask_update_task',
+    description: 'Update a project task. Only the supplied fields are changed; at least one besides projectID and id is required. When a resource is assigned, Autotask also requires assignedResourceRoleID, departmentID and billingCodeID.',
+    annotations: {
+      title: 'Update task',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectID: { type: 'number', description: 'The project ID the task belongs to' },
+        id: { type: 'number', description: 'The ID of the task to update' },
+        title: { type: 'string', description: 'Task title' },
+        description: { type: 'string', description: 'Task description' },
+        status: { type: 'number', description: 'Task status (1=New, 2=In Progress, 5=Complete)' },
+        assignedResourceID: { type: 'number', description: 'Assigned resource ID' },
+        assignedResourceRoleID: { type: 'number', description: 'Role ID of the assigned resource (see autotask_search_resource_roles)' },
+        departmentID: { type: 'number', description: 'Department ID' },
+        billingCodeID: { type: 'number', description: 'Work type (billing code) ID' },
+        isTaskBillable: { type: 'boolean', description: 'Whether the task is billable' },
+        phaseID: { type: 'number', description: 'Project phase ID (see autotask_list_phases)' },
+        estimatedHours: { type: 'number', description: 'Estimated hours' },
+        startDateTime: { type: 'string', description: 'Task start date/time (ISO format)' },
+        endDateTime: { type: 'string', description: 'Task end date/time (ISO format)' }
+      },
+      required: ['projectID', 'id']
+    }
+  },
+  {
+    name: 'autotask_create_task_secondary_resource',
+    description: 'Add a secondary resource to a project task.',
+    annotations: {
+      title: 'Add task secondary resource',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        taskID: { type: 'number', description: 'Task ID' },
+        resourceID: { type: 'number', description: 'Resource ID to add' },
+        roleID: { type: 'number', description: 'Role ID the resource works in (see autotask_search_resource_roles)' }
+      },
+      required: ['taskID', 'resourceID', 'roleID']
     }
   },
 
@@ -4020,6 +4233,30 @@ export const TOOL_DEFINITIONS: McpTool[] = [
     }
   },
   {
+    name: 'autotask_create_contract_service_adjustment',
+    description: 'Change the quantity of a service on a contract from a given date. unitChange is the change in quantity (negative to reduce), not the new total. Pass exactly one of contractServiceID (a service line already on the contract) or serviceID (the service).',
+    annotations: {
+      title: 'Adjust contract service quantity',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        contractID: { type: 'number', description: 'Contract ID' },
+        effectiveDate: { type: 'string', description: 'Date the change takes effect (YYYY-MM-DD)' },
+        unitChange: { type: 'number', description: 'Change in quantity, e.g. 2 adds two units and -1 removes one. This is the difference, not the new total.' },
+        contractServiceID: { type: 'number', description: 'Contract service line ID. Not together with serviceID.' },
+        serviceID: { type: 'number', description: 'Service catalogue ID. Not together with contractServiceID.' },
+        adjustedUnitPrice: { type: 'number', description: 'New unit price' },
+        adjustedUnitCost: { type: 'number', description: 'New unit cost' }
+      },
+      required: ['contractID', 'effectiveDate', 'unitChange']
+    }
+  },
+  {
     name: 'autotask_raw_request',
     description: 'Escape hatch for Autotask REST endpoints not yet wrapped by a typed tool. Prefer typed tools. It cannot create, change or delete contacts. The path is relative to the zone v1.0 base (https://webservices<N>.autotask.net/ATServicesRest/v1.0) and must not start with /v1.0. Searches are POST /{Entity}/query with a body of {"filter":[...]}. Example: POST /Companies/query {"filter":[{"op":"eq","field":"id","value":175}]}. Auth headers are added automatically. queryParams is a flat object of string/number/boolean values appended to the path.',
     inputSchema: {
@@ -4189,11 +4426,11 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   tickets: {
     description: 'Search, create, update tickets and manage ticket notes, attachments, charges, checklist items, and audit history',
-    tools: ['autotask_search_tickets', 'autotask_get_ticket_details', 'autotask_preview_ticket', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_preview_ticket_charge', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_search_ticket_checklist_items', 'autotask_create_ticket_checklist_item', 'autotask_update_ticket_checklist_item', 'autotask_delete_ticket_checklist_item']
+    tools: ['autotask_search_tickets', 'autotask_get_ticket_details', 'autotask_preview_ticket', 'autotask_create_ticket', 'autotask_update_ticket', 'autotask_get_ticket_note', 'autotask_search_ticket_notes', 'autotask_create_ticket_note', 'autotask_update_ticket_note', 'autotask_create_ticket_secondary_resource', 'autotask_get_ticket_attachment', 'autotask_search_ticket_attachments', 'autotask_create_ticket_attachment', 'autotask_delete_ticket_attachment', 'autotask_get_ticket_note_attachment', 'autotask_search_ticket_note_attachments', 'autotask_get_ticket_charge', 'autotask_search_ticket_charges', 'autotask_preview_ticket_charge', 'autotask_create_ticket_charge', 'autotask_update_ticket_charge', 'autotask_delete_ticket_charge', 'autotask_get_ticket_history', 'autotask_search_ticket_history', 'autotask_search_ticket_checklist_items', 'autotask_create_ticket_checklist_item', 'autotask_update_ticket_checklist_item', 'autotask_delete_ticket_checklist_item']
   },
   projects: {
     description: 'Search, preview, create, and update projects, tasks, phases, and project notes',
-    tools: ['autotask_search_projects', 'autotask_preview_project', 'autotask_create_project', 'autotask_update_project', 'autotask_search_tasks', 'autotask_preview_task', 'autotask_create_task', 'autotask_list_phases', 'autotask_preview_phase', 'autotask_create_phase', 'autotask_get_project_note', 'autotask_search_project_notes', 'autotask_create_project_note', 'autotask_update_project_note']
+    tools: ['autotask_search_projects', 'autotask_preview_project', 'autotask_create_project', 'autotask_update_project', 'autotask_search_tasks', 'autotask_preview_task', 'autotask_create_task', 'autotask_update_task', 'autotask_create_task_secondary_resource', 'autotask_list_phases', 'autotask_preview_phase', 'autotask_create_phase', 'autotask_get_project_note', 'autotask_search_project_notes', 'autotask_create_project_note', 'autotask_update_project_note']
   },
   time_and_billing: {
     description: 'Time entries, billing items, and expense management',
@@ -4201,11 +4438,11 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   financial: {
     description: 'Quotes, quote items, opportunities, invoices, and contracts',
-    tools: ['autotask_get_quote', 'autotask_search_quotes', 'autotask_preview_quote', 'autotask_create_quote', 'autotask_get_quote_item', 'autotask_search_quote_items', 'autotask_preview_quote_item', 'autotask_create_quote_item', 'autotask_update_quote_item', 'autotask_delete_quote_item', 'autotask_get_opportunity', 'autotask_search_opportunities', 'autotask_preview_opportunity', 'autotask_create_opportunity', 'autotask_update_opportunity', 'autotask_search_invoices', 'autotask_get_invoice_details', 'autotask_search_contracts', 'autotask_get_contract', 'autotask_list_expiring_contracts', 'autotask_search_contract_services', 'autotask_search_contract_service_units', 'autotask_search_contract_service_bundles', 'autotask_search_contract_service_bundle_units', 'autotask_get_contract_recurring_lines', 'autotask_preview_contract', 'autotask_create_contract', 'autotask_create_contracts_bulk', 'autotask_update_contract', 'autotask_preview_contract_service', 'autotask_create_contract_service', 'autotask_update_contract_service']
+    tools: ['autotask_get_quote', 'autotask_search_quotes', 'autotask_preview_quote', 'autotask_create_quote', 'autotask_get_quote_item', 'autotask_search_quote_items', 'autotask_preview_quote_item', 'autotask_create_quote_item', 'autotask_update_quote_item', 'autotask_delete_quote_item', 'autotask_get_opportunity', 'autotask_search_opportunities', 'autotask_preview_opportunity', 'autotask_create_opportunity', 'autotask_update_opportunity', 'autotask_search_invoices', 'autotask_get_invoice_details', 'autotask_search_contracts', 'autotask_get_contract', 'autotask_list_expiring_contracts', 'autotask_search_contract_services', 'autotask_search_contract_service_units', 'autotask_search_contract_service_bundles', 'autotask_search_contract_service_bundle_units', 'autotask_get_contract_recurring_lines', 'autotask_preview_contract', 'autotask_create_contract', 'autotask_create_contracts_bulk', 'autotask_update_contract', 'autotask_preview_contract_service', 'autotask_create_contract_service', 'autotask_update_contract_service', 'autotask_create_contract_service_adjustment']
   },
   products_and_services: {
-    description: 'Products, services, and service bundles catalog',
-    tools: ['autotask_get_product', 'autotask_search_products', 'autotask_get_service', 'autotask_search_services', 'autotask_get_service_bundle', 'autotask_search_service_bundles']
+    description: 'Products, services, and service bundles catalog, including creating and updating services',
+    tools: ['autotask_get_product', 'autotask_search_products', 'autotask_get_service', 'autotask_search_services', 'autotask_create_service', 'autotask_update_service', 'autotask_get_service_bundle', 'autotask_search_service_bundles']
   },
   resources: {
     description: 'Search for Autotask resources (technicians/staff)',

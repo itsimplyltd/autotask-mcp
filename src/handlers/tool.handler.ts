@@ -111,7 +111,11 @@ const TICKET_WRITABLE_FIELDS = [
   'projectID',
   'ticketAdditionalContacts',
   'resolution',
-  'userDefinedFields'
+  'userDefinedFields',
+  'companyLocationID',
+  'configurationItemID',
+  'contractID',
+  'contractServiceID'
 ] as const;
 
 // Fields accepted by autotask_update_opportunity, in Autotask's own casing.
@@ -264,7 +268,35 @@ const CARD_CALLED_TOOLS = new Set([
 export const CONFIGURATION_ITEM_UPDATABLE_FIELDS: readonly string[] = [
   'referenceTitle', 'serialNumber', 'referenceNumber', 'isActive', 'installDate', 'companyLocationID',
   'configurationItemCategoryID', 'notes', 'warrantyExpirationDate', 'productID',
+  'contractID', 'serviceID', 'contractServiceID', 'serviceBundleID', 'contractServiceBundleID', 'contactID',
+  'configurationItemType',
 ];
+
+/** The fields autotask_update_task may change. */
+const TASK_UPDATABLE_FIELDS = [
+  'title', 'description', 'status', 'assignedResourceID', 'assignedResourceRoleID', 'departmentID', 'billingCodeID',
+  'isTaskBillable', 'phaseID', 'estimatedHours', 'startDateTime', 'endDateTime',
+] as const;
+
+/** The fields autotask_create_service and autotask_update_service send. */
+const SERVICE_FIELDS = [
+  'name', 'description', 'sku', 'billingCodeID', 'periodType', 'unitPrice', 'unitCost', 'markupRate',
+  'invoiceDescription', 'isActive',
+] as const;
+
+/** The named arguments that were given, and no others. */
+function pickGiven(args: Record<string, any>, keys: readonly string[]): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const key of keys) if (args[key] !== undefined) out[key] = args[key];
+  return out;
+}
+
+/** An update must change something. */
+function assertHasChanges(payload: Record<string, any>, keys: readonly string[]): void {
+  if (Object.keys(payload).length === 0) {
+    throw new Error(`No fields to update. Provide at least one of ${keys.join(', ')}.`);
+  }
+}
 
 /** A copy of a tool definition marked callable by the card only (MCP Apps `visibility: ["app"]`). */
 function asAppOnly(tool: McpTool): McpTool {
@@ -794,6 +826,22 @@ export class AutotaskToolHandler {
 
     // Ticket operations
     if (/\b(?:tickets?|issues?|requests?)\b/.test(intent)) {
+      if (/\b(?:delete|remove)\b/.test(intent) && /\battachments?\b/.test(intent)) {
+        return {
+          suggestedTool: 'autotask_delete_ticket_attachment',
+          suggestedParams: {},
+          description: 'Delete a ticket attachment (irreversible)',
+          requiredParams: ['ticketId', 'attachmentId'],
+        };
+      }
+      if (/\b(?:update|change|modify|edit)\b(?:\s+\S+){0,2}?\s+notes?\b/.test(intent)) {
+        return {
+          suggestedTool: 'autotask_update_ticket_note',
+          suggestedParams: {},
+          description: 'Update a note on a ticket',
+          requiredParams: ['ticketId', 'noteId'],
+        };
+      }
       if (/\b(?:create|open|new|submit)\b/.test(intent)) {
         const params: Record<string, any> = {};
         if (numbers[0] !== undefined) params.companyID = numbers[0];
@@ -1016,6 +1064,22 @@ export class AutotaskToolHandler {
         };
       }
       if (/\b(?:service)\b/.test(intent)) {
+        if (/\b(?:create|new)\b/.test(intent)) {
+          return {
+            suggestedTool: 'autotask_create_service',
+            suggestedParams: {},
+            description: 'Create a service in the catalogue',
+            requiredParams: ['name', 'billingCodeID', 'periodType', 'unitPrice'],
+          };
+        }
+        if (/\b(?:update|change|modify|edit|rename)\b/.test(intent)) {
+          return {
+            suggestedTool: 'autotask_update_service',
+            suggestedParams: {},
+            description: 'Update a service in the catalogue',
+            requiredParams: ['id'],
+          };
+        }
         return {
           suggestedTool: 'autotask_search_services',
           suggestedParams: {},
@@ -1498,10 +1562,11 @@ export class AutotaskToolHandler {
       }],
 
       ['autotask_update_time_entry', async (a) => {
-        const { id, roleID, roleName, dateWorked, startDateTime, endDateTime, hoursWorked, summaryNotes, internalNotes } = a;
-        const fields: Record<string, any> = { roleID, dateWorked, startDateTime, endDateTime, hoursWorked, summaryNotes, internalNotes };
-        const payload: Record<string, any> = {};
-        for (const [k, v] of Object.entries(fields)) if (v !== undefined) payload[k] = v;
+        const { id, roleName } = a;
+        const payload = pickGiven(a, [
+          'roleID', 'dateWorked', 'startDateTime', 'endDateTime', 'hoursWorked', 'summaryNotes', 'internalNotes',
+          'contractID', 'contractServiceID', 'billingCodeID', 'showOnInvoice', 'isNonBillable',
+        ]);
         for (const key of ['startDateTime', 'endDateTime']) {
           if (payload[key]) payload[key] = normaliseDateTime(String(payload[key]), key);
         }
@@ -1514,7 +1579,7 @@ export class AutotaskToolHandler {
           payload.roleID = await s.resolveRoleForResource(entry.resourceID, roleName);
         }
         if (Object.keys(payload).length === 0) {
-          throw new Error('No fields to update. Provide at least one of roleID, roleName, dateWorked, startDateTime, endDateTime, hoursWorked, summaryNotes, internalNotes.');
+          throw new Error('No fields to update. Provide at least one of roleID, roleName, dateWorked, startDateTime, endDateTime, hoursWorked, summaryNotes, internalNotes, contractID, contractServiceID, billingCodeID, showOnInvoice, isNonBillable.');
         }
         await s.updateTimeEntry(id, payload);
         return { result: id, message: `Successfully updated time entry ${id}` };
@@ -1551,7 +1616,8 @@ export class AutotaskToolHandler {
           'startDateTime',
           'endDateTime',
           'estimatedTime',
-          'userDefinedFields'
+          'userDefinedFields',
+          'contractID'
         ]) {
           if (rest[key] !== undefined) updates[key] = rest[key];
         }
@@ -1704,6 +1770,37 @@ export class AutotaskToolHandler {
         const { id, ...rest } = a;
         await s.updateContractService(id, rest); return { result: undefined, message: `Successfully updated contract service ID: ${id}` };
       }],
+      ['autotask_create_contract_service_adjustment', async (a) => {
+        if ((a.contractServiceID == null) === (a.serviceID == null)) {
+          throw new Error('Pass exactly one of contractServiceID or serviceID.');
+        }
+        const id = await s.createContractServiceAdjustment(pickGiven(a, [
+          'contractID', 'effectiveDate', 'unitChange', 'contractServiceID', 'serviceID', 'adjustedUnitPrice', 'adjustedUnitCost',
+        ]));
+        return { result: id, message: `Successfully created contract service adjustment with ID: ${id}` };
+      }],
+
+      // Service catalogue
+      ['autotask_create_service', async (a) => {
+        const id = await s.createService(pickGiven(a, SERVICE_FIELDS));
+        return { result: id, message: `Successfully created service with ID: ${id}` };
+      }],
+      ['autotask_update_service', async (a) => {
+        const payload = pickGiven(a, SERVICE_FIELDS);
+        assertHasChanges(payload, SERVICE_FIELDS);
+        await s.updateService(a.id, payload);
+        return { result: a.id, message: `Successfully updated service ${a.id}` };
+      }],
+
+      // Secondary resources
+      ['autotask_create_ticket_secondary_resource', async (a) => {
+        const id = await s.createTicketSecondaryResource(a.ticketID, { resourceID: a.resourceID, roleID: a.roleID });
+        return { result: id, message: `Successfully added secondary resource to ticket, record ID: ${id}` };
+      }],
+      ['autotask_create_task_secondary_resource', async (a) => {
+        const id = await s.createTaskSecondaryResource(a.taskID, { resourceID: a.resourceID, roleID: a.roleID });
+        return { result: id, message: `Successfully added secondary resource to task, record ID: ${id}` };
+      }],
 
       // Raw REST passthrough (escape hatch)
       ['autotask_raw_request', async (a) => {
@@ -1730,6 +1827,12 @@ export class AutotaskToolHandler {
       ['autotask_create_task', async (a) => {
         const taskData = { ...a, taskType: a.taskType ?? 1 };
         const id = await s.createTask(taskData); return { result: id, message: `Successfully created task with ID: ${id}` };
+      }],
+      ['autotask_update_task', async (a) => {
+        const payload = pickGiven(a, TASK_UPDATABLE_FIELDS);
+        assertHasChanges(payload, TASK_UPDATABLE_FIELDS);
+        await s.updateTask(a.id, { ...payload, projectID: a.projectID });
+        return { result: a.id, message: `Successfully updated task ${a.id}` };
       }],
 
       // Phases
@@ -1761,6 +1864,13 @@ export class AutotaskToolHandler {
           publish: a.publish
         });
         return { result: id, message: `Successfully created ticket note with ID: ${id}` };
+      }],
+      ['autotask_update_ticket_note', async (a) => {
+        const fields = ['title', 'description', 'noteType', 'publish'];
+        const payload = pickGiven(a, fields);
+        assertHasChanges(payload, fields);
+        await s.updateTicketNote(a.ticketId, a.noteId, payload);
+        return { result: a.noteId, message: `Successfully updated ticket note ${a.noteId}` };
       }],
       // Ticket Checklist Items
       ['autotask_search_ticket_checklist_items', async (a) => {
@@ -1865,6 +1975,11 @@ export class AutotaskToolHandler {
           publish: a.publish ?? 1
         });
         return { result: id, message: `Successfully created ticket attachment with ID: ${id}` };
+      }],
+
+      ['autotask_delete_ticket_attachment', async (a) => {
+        await s.deleteTicketAttachment(a.ticketId, a.attachmentId);
+        return { result: a.attachmentId, message: `Successfully deleted ticket attachment ${a.attachmentId}` };
       }],
 
       // Expense Reports

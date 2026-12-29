@@ -608,9 +608,10 @@ export class AutotaskHttpClient {
    * Which resource (if any) this request should impersonate.
    *
    * An explicit ID applies to every call (existing contract). An email-derived
-   * ID applies only to writes: impersonation also narrows what queries can see
-   * to the impersonated person's rights, and the goal here is attribution of
-   * notes, time entries and other writes, not changing what reads return.
+   * ID applies only to writes: the goal here is attribution of notes, time
+   * entries and other writes. Autotask documents the impersonation header for
+   * adding and editing; whether it affects reads is not known, so nothing here
+   * should rely on it.
    */
   private async impersonationFor(method: string, path: string): Promise<Impersonation | undefined> {
     if (this.impersonationResourceId !== undefined) {

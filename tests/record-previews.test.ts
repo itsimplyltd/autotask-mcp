@@ -81,6 +81,7 @@ const META: Record<string, FieldInfo[]> = {
     req('projectID'), req('title'), req('status', { isPickList: true, picklistValues: [{ value: '1', label: 'New', isActive: true }] }),
     req('taskType', { isPickList: true, picklistValues: [{ value: '1', label: 'Fixed Work', isActive: true }, { value: '2', label: 'Fixed Duration', isActive: true }] }),
     f('description'), f('assignedResourceID'), f('estimatedHours'), f('startDateTime'), f('endDateTime'),
+    f('assignedResourceRoleID'), f('billingCodeID'), f('departmentID'), f('isTaskBillable'), f('phaseID'),
   ],
   Contracts: [
     req('companyID'), req('contractName'), req('contractType', { isPickList: true, picklistValues: [{ value: '7', label: 'Recurring Service', isActive: true }] }),
@@ -179,6 +180,7 @@ const FULL: Record<RecordKind, Record<string, unknown>> = {
   task: {
     projectID: 66, title: 'Build it', description: 'Do the work', status: 1, assignedResourceID: 12, estimatedHours: 4,
     taskType: 2, startDateTime: '2027-01-05T09:00:00Z', endDateTime: '2027-01-05T13:00:00Z',
+    assignedResourceRoleID: 7, billingCodeID: 101, departmentID: 3, isTaskBillable: true, phaseID: 4,
   },
   contract: Object.fromEntries([
     ['companyID', 900], ['contractName', 'Example Managed Contract'], ['contractType', 7], ['contractCategory', 9],

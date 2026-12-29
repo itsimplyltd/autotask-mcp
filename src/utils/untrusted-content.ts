@@ -56,6 +56,7 @@ export const NO_FREE_TEXT_TOOLS: ReadonlySet<string> = new Set([
   'autotask_router',
   'autotask_delete_ticket_charge',
   'autotask_delete_ticket_checklist_item',
+  'autotask_delete_ticket_attachment',
   'autotask_delete_quote_item',
   'autotask_delete_service_call',
   'autotask_delete_service_call_ticket',

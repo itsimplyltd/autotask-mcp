@@ -333,6 +333,9 @@ export async function buildTicketDraft(
     ['serviceLevelAgreementID', 'SLA ID'],
     ['estimatedHours', 'Estimated hours'],
     ['projectID', 'Project ID'],
+    ['contractID', 'Contract ID'],
+    ['companyLocationID', 'Company location ID'],
+    ['configurationItemID', 'Configuration item ID'],
   ];
   for (const [key, label] of plainRows) {
     if (payload[key] != null) rows.push({ label, value: String(payload[key]), keys: [key] });
