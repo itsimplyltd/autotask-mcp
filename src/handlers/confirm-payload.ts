@@ -536,13 +536,15 @@ export function parseCreateOutcome(result: {
   const text = unwrapUntrusted((result.content ?? []).find((c) => c.type === 'text')?.text ?? '');
   if (result.isError) {
     let error = text;
+    let uncertain = false;
     try {
-      const parsed = JSON.parse(text) as { error?: unknown };
+      const parsed = JSON.parse(text) as { error?: unknown; uncertain?: unknown };
       if (typeof parsed.error === 'string') error = parsed.error;
+      uncertain = parsed.uncertain === true;
     } catch {
       /* plain text error */
     }
-    return { ok: false, error: error || 'The create call failed.' };
+    return { ok: false, ...(uncertain && { uncertain }), error: error || 'The create call failed.' };
   }
   let id: number | undefined;
   try {
