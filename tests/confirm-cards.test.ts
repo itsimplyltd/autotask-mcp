@@ -574,6 +574,8 @@ describe('the card\'s confirm payload', () => {
   it('reads the create result: id on success, error text on failure', () => {
     expect(parseCreateOutcome({ content: [{ type: 'text', text: '{"message":"ok","data":4242}' }] })).toEqual({ ok: true, id: 4242 });
     expect(parseCreateOutcome({ isError: true, content: [{ type: 'text', text: '{"error":"dueDateTime is required","tool":"x"}' }] })).toEqual({ ok: false, error: 'dueDateTime is required' });
+    expect(parseCreateOutcome({ isError: true, content: [{ type: 'text', text: '{"error":"timed out","uncertain":true}' }] })).toEqual({ ok: false, uncertain: true, error: 'timed out' });
+    expect(parseCreateOutcome({ content: [{ type: 'text', text: '{"message":"accepted","data":null}' }] })).toMatchObject({ ok: false, uncertain: true });
     expect(parseCreateOutcome({ content: [{ type: 'text', text: 'Please specify who is logging this time.' }] })).toMatchObject({ ok: false, uncertain: true });
     // What the server really sends: the same JSON inside the untrusted-content boundary.
     for (const tool of ['autotask_create_time_entry', 'autotask_create_ticket']) {

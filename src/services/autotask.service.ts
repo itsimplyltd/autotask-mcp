@@ -8,7 +8,7 @@
 
 import { resolveAutotaskApiUrl } from '../utils/config';
 import { resolveAutotaskWebBase } from '../utils/web-url';
-import { AutotaskHttpClient, QueryFilter, isAbortError } from './autotask-http';
+import { AutotaskAcceptedWithoutIdError, AutotaskHttpClient, QueryFilter, isAbortError } from './autotask-http';
 import { resolveResourceIdByEmail } from './impersonation-resolver';
 import {
   AutotaskContractService,
@@ -1564,6 +1564,7 @@ export class AutotaskService {
     contractName?: string | undefined;
     success: boolean;
     id?: number | undefined;
+    note?: string | undefined;
     error?: string | undefined;
   }>> {
     const results: Array<{
@@ -1571,6 +1572,7 @@ export class AutotaskService {
       contractName?: string | undefined;
       success: boolean;
       id?: number | undefined;
+      note?: string | undefined;
       error?: string | undefined;
     }> = [];
     for (const [index, contract] of contracts.entries()) {
@@ -1578,6 +1580,10 @@ export class AutotaskService {
         const id = await this.createContract(contract);
         results.push({ index, contractName: contract.contractName, success: true, id });
       } catch (error) {
+        if (error instanceof AutotaskAcceptedWithoutIdError) {
+          results.push({ index, contractName: contract.contractName, success: true, note: error.message });
+          continue;
+        }
         results.push({
           index,
           contractName: contract.contractName,

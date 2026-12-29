@@ -424,6 +424,35 @@ export function isAutotaskQueryRead(method: string, path: string): boolean {
  * Writes are still not retried here — only idempotent calls are — so a
  * mis-read hourly 429 cannot duplicate a mutation. Callers re-issue writes.
  */
+/**
+ * Autotask answered a create with success but no ID. The change has gone in, so
+ * callers report it as accepted, never as a failure someone might repeat.
+ */
+export class AutotaskAcceptedWithoutIdError extends Error {
+  constructor(readonly entity: string) {
+    super(
+      `Autotask accepted this change (${entity}) but returned no record ID. ` +
+        'Do not send it again: that could apply it twice. Read the record to check what was saved.'
+    );
+    this.name = 'AutotaskAcceptedWithoutIdError';
+  }
+}
+
+/** A write got no answer (timeout or dropped connection), so it may or may not have gone in. */
+export class AutotaskUnknownOutcomeError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'AutotaskUnknownOutcomeError';
+  }
+}
+
+interface CreateReply {
+  itemId?: number;
+  item?: { id?: number };
+  id?: number;
+  errors?: unknown;
+}
+
 interface Impersonation {
   resourceId: number;
   /** 'explicit' = configured/header ID (strict); 'email' = acting-user lookup (best-effort). */
@@ -730,7 +759,12 @@ export class AutotaskHttpClient {
     } catch (err) {
       if (opts.signal?.aborted) throw abortError(method, path);
       const msg = err instanceof Error ? err.message : String(err);
-      throw new Error(`Autotask ${method} ${url} network error: ${msg}`, { cause: err });
+      const text = `Autotask ${method} ${url} network error: ${msg}`;
+      if (isIdempotentAutotaskRequest(method, path)) throw new Error(text, { cause: err });
+      throw new AutotaskUnknownOutcomeError(
+        `${text}. The change may have been saved. Read the record to check before doing anything else.`,
+        { cause: err },
+      );
     }
 
     if (response.status === 204) {
@@ -1006,20 +1040,24 @@ export class AutotaskHttpClient {
     return items.slice(0, totalCap);
   }
 
+  /** The new record's ID. Only reached after a success status: refusals throw in send(). */
+  private createdId(entity: string, res: CreateReply | undefined): number {
+    const id = res?.itemId ?? res?.item?.id ?? res?.id;
+    if (typeof id === 'number') return id;
+    if (Array.isArray(res?.errors) && res.errors.length > 0) {
+      throw new Error(`Autotask create ${entity} failed: ${errorDetail(JSON.stringify(res))}`);
+    }
+    // Field names only, never values.
+    const fields = res && typeof res === 'object' ? Object.keys(res).join(', ') : '';
+    this.logger.info(`Autotask create ${entity}: accepted with no ID; reply fields: ${fields || 'none'}`);
+    throw new AutotaskAcceptedWithoutIdError(entity);
+  }
+
   /**
    * POST /{Entity} — returns the created itemId.
    */
   async create(entity: string, body: any): Promise<number> {
-    const res = await this.request<{ itemId?: number; item?: { id?: number }; id?: number }>(
-      'POST',
-      `/${entity}`,
-      body
-    );
-    const id = res?.itemId ?? res?.item?.id ?? res?.id;
-    if (typeof id !== 'number') {
-      throw new Error(`Autotask create ${entity}: response did not include an itemId`);
-    }
-    return id;
+    return this.createdId(entity, await this.request<CreateReply>('POST', `/${entity}`, body));
   }
 
   /**
@@ -1184,18 +1222,8 @@ export class AutotaskHttpClient {
     body: any
   ): Promise<number> {
     const parent = pathId(`create ${parentEntity}/${childEntity} (parent)`, parentId, { allowZero: true });
-    const res = await this.request<{ itemId?: number; item?: { id?: number }; id?: number }>(
-      'POST',
-      `/${parentEntity}/${parent}/${childEntity}`,
-      body
-    );
-    const id = res?.itemId ?? res?.item?.id ?? res?.id;
-    if (typeof id !== 'number') {
-      throw new Error(
-        `Autotask child create ${parentEntity}/${parentId}/${childEntity}: response did not include an itemId`
-      );
-    }
-    return id;
+    const route = `${parentEntity}/${parent}/${childEntity}`;
+    return this.createdId(route, await this.request<CreateReply>('POST', `/${route}`, body));
   }
 
   /**

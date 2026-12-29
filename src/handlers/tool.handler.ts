@@ -3,7 +3,7 @@ import { Server } from "@modelcontextprotocol/server";
 // Autotask Tool Handler
 // Handles MCP tool calls for Autotask operations (search, create, update)
 import { AutotaskService } from '../services/autotask.service.js';
-import { AutotaskRateLimitError } from '../services/autotask-http.js';
+import { AutotaskAcceptedWithoutIdError, AutotaskRateLimitError, AutotaskUnknownOutcomeError } from '../services/autotask-http.js';
 import { PicklistCache, PicklistValue } from '../services/picklist.cache.js';
 import { Logger } from '../utils/logger.js';
 import { formatCompactResponse, detectEntityType, COMPACT_SEARCH_TOOLS } from '../utils/response.formatter.js';
@@ -2488,7 +2488,16 @@ export class AutotaskToolHandler {
       };
 
     } catch (error) {
+      // The change went in; Autotask just gave no ID for it. Reporting an error
+      // here invites a second attempt, which would apply it twice.
+      if (error instanceof AutotaskAcceptedWithoutIdError) {
+        this.logger.info(`${name}: accepted by Autotask, no ID returned`);
+        return { content: [{ type: 'text', text: JSON.stringify({ message: error.message, data: null }) }] };
+      }
       this.logger.error(`Tool execution failed for ${name}:`, error);
+      if (error instanceof AutotaskUnknownOutcomeError) {
+        return errorToolResult({ error: error.message, uncertain: true, tool: name });
+      }
       // Surface rate-limit errors with a typed envelope so LLM clients can
       // distinguish them from generic failures and stop retrying. Issue #91.
       if (error instanceof AutotaskRateLimitError) {

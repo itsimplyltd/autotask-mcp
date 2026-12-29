@@ -4234,7 +4234,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_create_contract_service_adjustment',
-    description: 'Change the quantity of a service on a contract from a given date. unitChange is the change in quantity (negative to reduce), not the new total. Pass exactly one of contractServiceID (a service line already on the contract) or serviceID (the service).',
+    description: 'Change the quantity of a service on a contract from a given date. unitChange is the change in quantity (negative to reduce), not the new total. Pass exactly one of contractServiceID (a service line already on the contract) or serviceID (the service). Read the units with autotask_search_contract_service_units before and after. Autotask returns no ID for this change; never repeat it to check, because each call adds the units again.',
     annotations: {
       title: 'Adjust contract service quantity',
       readOnlyHint: false,
