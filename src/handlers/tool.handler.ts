@@ -28,7 +28,7 @@ import { markUntrustedContent } from '../utils/untrusted-content.js';
 import { CONFIGURATION_ITEM_ARG_KEYS, PREVIEW_TOOL_FOR_KIND, RECORD_KINDS, normaliseDateTime, serviceCallCreatePayload, ticketChargeCreatePayload } from './confirm-payload.js';
 import { buildRecordDraft } from './record-previews.js';
 import { rawContactWriteRefusal, updateContactGuarded } from './contact-update.js';
-import { validateToolArguments } from '../utils/arg-validation.js';
+import { correctIdCase, validateToolArguments } from '../utils/arg-validation.js';
 
 // Deprecated arguments that a handler rejects with its own, more helpful
 // message (see the guards in autotask_create_time_entry and
@@ -2292,7 +2292,7 @@ export class AutotaskToolHandler {
       }],
       ['autotask_execute_tool', async (a) => {
         const toolName = a.toolName;
-        const toolArgs = a.arguments || {};
+        const toolArgs = this.correctReadArguments(toolName, a.arguments || {});
         const handler = this.getDispatchTable().get(toolName);
         if (!handler) throw new Error(`Unknown tool: ${toolName}`);
         // Prevent recursive meta-tool calls
@@ -2355,6 +2355,13 @@ export class AutotaskToolHandler {
     return null;
   }
 
+  /** Accept either spelling of an ID argument (ticketId, ticketID) on read-only tools. */
+  private correctReadArguments(name: string, args: Record<string, any>): Record<string, any> {
+    const def = TOOL_DEFINITIONS.find(t => t.name === name);
+    if (def?.annotations?.readOnlyHint !== true || !args || typeof args !== 'object' || Array.isArray(args)) return args;
+    return correctIdCase(def.inputSchema, args);
+  }
+
   /**
    * Throw if `args` do not satisfy the tool's inputSchema (missing required
    * parameters, unknown parameter names). Tools without a definition are left
@@ -2382,7 +2389,8 @@ export class AutotaskToolHandler {
   /**
    * Call a tool with the given arguments
    */
-  async callTool(name: string, rawArgs: Record<string, any>): Promise<McpToolResult> {
+  async callTool(name: string, sentArgs: Record<string, any>): Promise<McpToolResult> {
+    const rawArgs = this.correctReadArguments(name, sentArgs);
     // WYREAI-372: schemas now advertise the single canonical `companyID`
     // spelling, but callers on the old `companyId`/`CompanyID` casing must
     // keep working during the transition. Normalize once, here, rather than

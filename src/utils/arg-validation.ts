@@ -63,6 +63,26 @@ export function suggestParam(unknown: string, valid: readonly string[]): string 
 }
 
 /**
+ * Rename ID arguments that differ from the schema only in upper and lower case
+ * (`serviceCallID` for `serviceCallId`): the tools spell them both ways. Only
+ * for read-only tools: the gateway decides whose record a change touches by the
+ * exact name. An argument is left alone, to be refused as unknown, when the
+ * right name was sent too or when two arguments would become the same one.
+ */
+export function correctIdCase(schema: ArgSchema, args: Record<string, any>): Record<string, any> {
+  const valid = Object.keys(schema.properties ?? {});
+  const renames = new Map<string, string>();
+  for (const key of Object.keys(args)) {
+    if (valid.includes(key) || !/id$/i.test(key)) continue;
+    const matches = valid.filter(v => v.toLowerCase() === key.toLowerCase());
+    const sameName = Object.keys(args).filter(k => k.toLowerCase() === key.toLowerCase());
+    if (matches.length === 1 && sameName.length === 1) renames.set(key, matches[0]!);
+  }
+  if (renames.size === 0) return args;
+  return Object.fromEntries(Object.entries(args).map(([k, v]) => [renames.get(k) ?? k, v]));
+}
+
+/**
  * Check `args` against a tool's inputSchema. Returns an error message naming
  * the tool, the missing/unknown parameters and the valid parameter names, or
  * null when the arguments are acceptable.
