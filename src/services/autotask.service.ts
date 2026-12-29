@@ -614,7 +614,7 @@ export class AutotaskService {
     const http = await this.ensureClient();
     try {
       this.logger.debug(`Updating ticket ${id}:`, updates);
-      await http.update('Tickets', id, updates as Record<string, any>);
+      await http.update('Tickets', id, updates as Record<string, any>, { putFallback: false });
       this.logger.info(`Ticket ${id} updated successfully`);
     } catch (error) {
       this.logger.error(`Failed to update ticket ${id}:`, error);
@@ -995,7 +995,7 @@ export class AutotaskService {
     const http = await this.ensureClient();
     try {
       this.logger.debug(`Updating project ${id}:`, updates);
-      await http.update('Projects', id, updates as Record<string, any>);
+      await http.update('Projects', id, updates as Record<string, any>, { putFallback: false });
       this.logger.info(`Project ${id} updated successfully`);
     } catch (error) {
       this.logger.error(`Failed to update project ${id}:`, error);
@@ -1593,7 +1593,7 @@ export class AutotaskService {
     const http = await this.ensureClient();
     try {
       this.logger.debug(`Updating contract ${id}:`, updates);
-      await http.update('Contracts', id, updates as Record<string, any>);
+      await http.update('Contracts', id, updates as Record<string, any>, { putFallback: false });
       this.logger.info(`Contract ${id} updated successfully`);
     } catch (error) {
       this.logger.error(`Failed to update contract ${id}:`, error);
