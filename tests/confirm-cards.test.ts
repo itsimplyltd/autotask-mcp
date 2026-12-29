@@ -699,6 +699,7 @@ describe('the card shows every field Confirm will send', () => {
       dueDateTime: '2026-12-10T17:00:00Z', ticketCategory: 3, ticketType: 4, issueType: 5, subIssueType: 6,
       source: 7, billingCodeID: 101, serviceLevelAgreementID: 8, estimatedHours: 2, projectID: 9,
       ticketAdditionalContacts: [1, 2], resolution: 'Rebooted the printer', userDefinedFields: [{ name: 'Site', value: 'North' }],
+      contractID: 10, companyLocationID: 11, configurationItemID: 12,
     };
     expect([...TICKET_ARG_KEYS].sort()).toEqual(Object.keys(all).sort());
     const draft = await buildTicketDraft({ ...all }, deps(service));

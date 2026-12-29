@@ -1627,6 +1627,77 @@ export class AutotaskService {
     }
   }
 
+  async createContractServiceAdjustment(adjustment: Record<string, any>): Promise<number> {
+    const http = await this.ensureClient();
+    try {
+      this.logger.debug('Creating contract service adjustment:', adjustment);
+      const id = await http.create('ContractServiceAdjustments', adjustment);
+      this.logger.info(`Contract service adjustment created with ID: ${id}`);
+      return id;
+    } catch (error) {
+      this.logger.error('Failed to create contract service adjustment:', error);
+      throw error;
+    }
+  }
+
+  // =====================================================
+  // Service catalogue (write)
+  // =====================================================
+
+  async createService(service: Record<string, any>): Promise<number> {
+    const http = await this.ensureClient();
+    try {
+      this.logger.debug('Creating service:', service);
+      const id = await http.create('Services', service);
+      this.logger.info(`Service created with ID: ${id}`);
+      return id;
+    } catch (error) {
+      this.logger.error('Failed to create service:', error);
+      throw error;
+    }
+  }
+
+  async updateService(id: number, updates: Record<string, any>): Promise<void> {
+    const http = await this.ensureClient();
+    try {
+      this.logger.debug(`Updating service ${id}:`, updates);
+      // Partial update only: never fall back to PUT, which would replace the record.
+      await http.update('Services', id, updates, { putFallback: false });
+      this.logger.info(`Service ${id} updated successfully`);
+    } catch (error) {
+      this.logger.error(`Failed to update service ${id}:`, error);
+      throw error;
+    }
+  }
+
+  // =====================================================
+  // Secondary resources
+  // =====================================================
+
+  async createTicketSecondaryResource(ticketID: number, data: { resourceID: number; roleID: number }): Promise<number> {
+    const http = await this.ensureClient();
+    try {
+      const id = await http.childCreate('Tickets', ticketID, 'SecondaryResources', { ticketID, ...data });
+      this.logger.info(`Ticket secondary resource created with ID: ${id}`);
+      return id;
+    } catch (error) {
+      this.logger.error(`Failed to add secondary resource to ticket ${ticketID}:`, error);
+      throw error;
+    }
+  }
+
+  async createTaskSecondaryResource(taskID: number, data: { resourceID: number; roleID: number }): Promise<number> {
+    const http = await this.ensureClient();
+    try {
+      const id = await http.childCreate('Tasks', taskID, 'SecondaryResources', { taskID, ...data });
+      this.logger.info(`Task secondary resource created with ID: ${id}`);
+      return id;
+    } catch (error) {
+      this.logger.error(`Failed to add secondary resource to task ${taskID}:`, error);
+      throw error;
+    }
+  }
+
   // =====================================================
   // Invoices
   // =====================================================
@@ -1938,6 +2009,18 @@ export class AutotaskService {
   }
   async createTicketNote(ticketId: number, note: Partial<AutotaskTicketNote>): Promise<number> {
     return this.createNoteImpl('ticketId', ticketId, note as Record<string, any>);
+  }
+
+  async updateTicketNote(ticketId: number, noteId: number, updates: Partial<AutotaskTicketNote>): Promise<void> {
+    const http = await this.ensureClient();
+    try {
+      this.logger.debug(`Updating note ${noteId} on ticket ${ticketId}:`, updates);
+      await http.childUpdate('Tickets', ticketId, 'Notes', noteId, updates as Record<string, any>);
+      this.logger.info(`Note ${noteId} updated on ticket ${ticketId}`);
+    } catch (error) {
+      this.logger.error(`Failed to update note ${noteId} on ticket ${ticketId}:`, error);
+      throw error;
+    }
   }
 
   async getProjectNote(projectId: number, noteId: number): Promise<AutotaskProjectNote | null> {
@@ -2402,6 +2485,18 @@ export class AutotaskService {
       return id;
     } catch (error) {
       this.logger.error(`Failed to create ticket attachment for ticket ${ticketId}:`, error);
+      throw error;
+    }
+  }
+
+  async deleteTicketAttachment(ticketId: number, attachmentId: number): Promise<void> {
+    const http = await this.ensureClient();
+    try {
+      this.logger.debug(`Deleting attachment ${attachmentId} from ticket ${ticketId}`);
+      await http.childDelete('Tickets', ticketId, 'Attachments', attachmentId);
+      this.logger.info(`Ticket attachment ${attachmentId} deleted successfully`);
+    } catch (error) {
+      this.logger.error(`Failed to delete ticket attachment ${attachmentId}:`, error);
       throw error;
     }
   }

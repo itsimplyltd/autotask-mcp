@@ -60,7 +60,8 @@ describe('tool definitions', () => {
     const tool = TOOL_DEFINITIONS.find(t => t.name === 'autotask_update_time_entry')!;
     expect(tool).toBeDefined();
     expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(
-      ['dateWorked', 'endDateTime', 'hoursWorked', 'id', 'internalNotes', 'roleID', 'roleName', 'startDateTime', 'summaryNotes']
+      ['billingCodeID', 'contractID', 'contractServiceID', 'dateWorked', 'endDateTime', 'hoursWorked', 'id', 'internalNotes',
+        'isNonBillable', 'roleID', 'roleName', 'showOnInvoice', 'startDateTime', 'summaryNotes']
     );
     expect(tool.inputSchema.required).toEqual(['id']);
     expect(tool.annotations?.readOnlyHint).toBe(false);
@@ -76,10 +77,6 @@ describe('tool definitions', () => {
     expect(tool.inputSchema.required).toEqual(['projectId', 'noteId']);
     expect(tool.annotations?.readOnlyHint).toBe(false);
     expect(TOOL_CATEGORIES.projects.tools).toContain('autotask_update_project_note');
-  });
-
-  test('no ticket-note update tool exists', () => {
-    expect(TOOL_DEFINITIONS.find(t => t.name === 'autotask_update_ticket_note')).toBeUndefined();
   });
 });
 

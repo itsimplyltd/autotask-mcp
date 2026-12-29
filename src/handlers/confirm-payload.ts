@@ -69,7 +69,7 @@ export const RECORD_ARG_KEYS: Record<RecordKind, readonly string[]> = {
   phase: ['projectID', 'title', 'description', 'startDate', 'dueDate', 'estimatedHours'],
   task: [
     'projectID', 'title', 'description', 'status', 'assignedResourceID', 'estimatedHours', 'taskType',
-    'startDateTime', 'endDateTime',
+    'startDateTime', 'endDateTime', 'assignedResourceRoleID', 'billingCodeID', 'departmentID', 'isTaskBillable', 'phaseID',
   ],
   contract: [
     'companyID', 'contractName', 'contractType', 'contractCategory', 'startDate', 'endDate', 'contactID',
@@ -198,6 +198,9 @@ export const TICKET_ARG_KEYS: readonly string[] = [
   'ticketAdditionalContacts',
   'resolution',
   'userDefinedFields',
+  'contractID',
+  'companyLocationID',
+  'configurationItemID',
 ];
 
 /**

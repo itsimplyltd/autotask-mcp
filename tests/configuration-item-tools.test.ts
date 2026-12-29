@@ -165,7 +165,7 @@ describe('autotask_update_configuration_item', () => {
     mockFetch();
     const handler = new AutotaskToolHandler(new AutotaskService(config, logger), logger);
     const dispatch = (handler as any).getDispatchTable().get('autotask_update_configuration_item');
-    await expect(dispatch({ id: 5555, contractID: 3 })).rejects.toThrow(/Cannot update contractID/);
+    await expect(dispatch({ id: 5555, companyID: 3 })).rejects.toThrow(/Cannot update companyID/);
   });
 
   it('a 404 on PATCH is an error and is never retried as a PUT (a PUT would NULL every unsent field)', async () => {

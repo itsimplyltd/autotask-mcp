@@ -7,7 +7,7 @@
 
 **Give your AI assistant direct access to Autotask.** Search tickets, create time entries, look up companies, manage projects — all through natural language. No more copy-pasting between browser tabs and chat windows.
 
-This is a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that connects Claude (or any MCP-compatible AI) to your Autotask PSA environment. Your AI assistant gets 132 tools covering the operations MSP teams use daily: ticket triage, time logging, company lookups, project management, billing review, and more.
+This is a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that connects Claude (or any MCP-compatible AI) to your Autotask PSA environment. Your AI assistant gets 140 tools covering the operations MSP teams use daily: ticket triage, time logging, company lookups, project management, billing review, and more.
 
 If you run an MSP on Autotask and you're tired of the context-switching tax, this is for you.
 
@@ -56,7 +56,7 @@ See [Installation](#installation) for Docker and from-source methods.
 
 - **🔌 MCP Protocol Compliance**: Full support for MCP resources and tools
 - **🎴 Interactive Ticket Card (MCP Apps)**: `autotask_get_ticket_details` renders as an interactive card in MCP Apps hosts (Claude Desktop/web) with an in-card "Add note" round-trip; neutral theme by default, brandable via `MCP_BRAND_*` env vars. In every host, the text the assistant reads carries the full ticket: description, contact, linked configuration item, custom fields (UDFs), recent notes and the complete record as JSON
-- **🛠️ Comprehensive API Coverage**: 132 tools spanning companies, contacts, tickets, projects, billing items, time entries, notes, attachments, and more
+- **🛠️ Comprehensive API Coverage**: 140 tools spanning companies, contacts, tickets, projects, billing items, time entries, notes, attachments, and more
 - **🔍 Advanced Search**: Powerful search capabilities with filters across all entities
 - **📝 CRUD Operations**: Create, read, update operations for core Autotask entities
 - **🔄 ID-to-Name Mapping**: Automatic resolution of company and resource IDs to human-readable names
@@ -423,7 +423,7 @@ Resources provide read-only access to Autotask data:
 
 ### Tools
 
-The server provides 132 tools for interacting with Autotask:
+The server provides 140 tools for interacting with Autotask:
 
 #### Company Operations
 - `autotask_search_companies` - Search companies with filters
@@ -442,6 +442,8 @@ The server provides 132 tools for interacting with Autotask:
 - `autotask_get_ticket_details` - Get a ticket by ID: description, status/priority/queue, company, contact, assignee, dates, linked configuration item, resolution, custom fields (UDFs), recent notes and the full record (`fullDetails: true` for untruncated text and all UDFs)
 - `autotask_preview_ticket` - Preview a new ticket (read-only, writes nothing): names resolved, problems flagged (missing or invalid fields are listed at the top by label and name, and mean Confirm will fail), confirmation card to edit and confirm
 - `autotask_create_ticket` - Create new ticket
+- `autotask_update_ticket` - Update a ticket
+- `autotask_create_ticket_secondary_resource` - Add a secondary resource to a ticket
 
 #### Time Entry Operations
 - `autotask_preview_time_entry` - Preview a time entry (read-only, writes nothing): names resolved, warnings (over 8 hours, future date, completed ticket, overlap, duplicate), confirmation card with a work-type dropdown
@@ -456,18 +458,20 @@ The server provides 132 tools for interacting with Autotask:
 #### Project Operations
 - `autotask_search_projects` - Search projects with filters
 - `autotask_create_project` - Create new project
+- `autotask_update_project` - Update a project
 
 #### Resource Operations
 - `autotask_search_resources` - Search resources (technicians/users)
 
 #### Note Operations
-- `autotask_get_ticket_note` / `autotask_search_ticket_notes` / `autotask_create_ticket_note`
-- `autotask_get_project_note` / `autotask_search_project_notes` / `autotask_create_project_note`
+- `autotask_get_ticket_note` / `autotask_search_ticket_notes` / `autotask_create_ticket_note` / `autotask_update_ticket_note`
+- `autotask_get_project_note` / `autotask_search_project_notes` / `autotask_create_project_note` / `autotask_update_project_note`
 - `autotask_get_company_note` / `autotask_search_company_notes` / `autotask_create_company_note`
 
 #### Attachment Operations
 - `autotask_get_ticket_attachment` - Get ticket attachment
 - `autotask_search_ticket_attachments` - Search ticket attachments
+- `autotask_delete_ticket_attachment` - Delete a ticket attachment (irreversible)
 - `autotask_get_ticket_note_attachment` - Get an attachment on a ticket note (e.g. a pasted screenshot)
 - `autotask_search_ticket_note_attachments` - Search attachments on a ticket note
 
@@ -485,6 +489,8 @@ The server provides 132 tools for interacting with Autotask:
 - `autotask_create_contract` / `autotask_create_contracts_bulk` - Create contract shells, one or many
 - `autotask_update_contract` - Update a contract (e.g. extend/renew end date)
 - `autotask_create_contract_service` / `autotask_update_contract_service` - Manage contract service lines
+- `autotask_create_contract_service_adjustment` - Change a contract service quantity from a date (the change, not the new total)
+- `autotask_create_service` / `autotask_update_service` - Create and update catalogue services
 
 #### Configuration Items
 - `autotask_search_configuration_items` - Search configuration items (assets)
@@ -502,11 +508,13 @@ The server provides 132 tools for interacting with Autotask:
 - `autotask_preview_ticket_charge` - Preview a ticket charge (read-only, writes nothing): checks Autotask's required fields and picklist values, resolves the ticket and product, confirmation card
 - `autotask_preview_configuration_item` - Preview a new configuration item (read-only, writes nothing): resolves company, product, type, category and location, checks required fields, warns on a duplicate serial number for the company, confirmation card
 - `autotask_create_configuration_item` - Create a configuration item. `companyID`, `productID`, `referenceTitle` and `configurationItemType` are required; there is no default product (search products by model code, `manufacturerProductName`). A serial number already on an active configuration item for the same company is refused unless `allowDuplicateSerial` is true
-- `autotask_update_configuration_item` - Update a configuration item (`referenceTitle`, `serialNumber`, `referenceNumber`, `isActive`, `installDate`, `companyLocationID`, `configurationItemCategoryID`, `notes`, `warrantyExpirationDate`, `productID`). Sends only the named fields as a PATCH (never a PUT, which would blank the rest) and returns before and after values
+- `autotask_update_configuration_item` - Update a configuration item (`referenceTitle`, `serialNumber`, `referenceNumber`, `isActive`, `installDate`, `companyLocationID`, `configurationItemCategoryID`, `notes`, `warrantyExpirationDate`, `productID`, `contractID`, `serviceID`, `contractServiceID`, `serviceBundleID`, `contractServiceBundleID`, `contactID`, `configurationItemType`; null clears a link). Sends only the named fields as a PATCH (never a PUT, which would blank the rest) and returns before and after values
 
 #### Task Operations
 - `autotask_search_tasks` - Search project tasks
 - `autotask_create_task` - Create project task
+- `autotask_update_task` - Update a project task
+- `autotask_create_task_secondary_resource` - Add a secondary resource to a task
 
 #### Utility Operations
 - `autotask_test_connection` - Test API connectivity
