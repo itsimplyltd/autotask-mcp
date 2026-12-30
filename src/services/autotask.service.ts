@@ -68,6 +68,53 @@ import { FieldInfo, PicklistValue, UdfDefinition } from './picklist.cache';
 export const MATCH_ALL: QueryFilter[] = [{ op: 'gte', field: 'id', value: 0 }];
 
 /**
+ * Autotask holds the type as text. The tool used to describe it as 1 or 2, so
+ * those still work.
+ */
+function resourceTypeName(type: string | number): string {
+  const name = ({ '1': 'Employee', '2': 'Contractor', employee: 'Employee', contractor: 'Contractor' } as Record<string, string>)[String(type).trim().toLowerCase()];
+  if (!name) throw new Error(`resourceType must be Employee or Contractor, not ${JSON.stringify(type)}.`);
+  return name;
+}
+
+/** Text "false" is truthy, so a plain Boolean() would search for the opposite. */
+function trueOrFalse(name: string, value: unknown): boolean {
+  const text = String(value).trim().toLowerCase();
+  if (text === 'true' || text === '1') return true;
+  if (text === 'false' || text === '0') return false;
+  throw new Error(`${name} must be true or false, not ${JSON.stringify(value)}.`);
+}
+
+/** A whole ticket number, such as T20260414.0108. */
+export function isTicketNumber(term: unknown): boolean {
+  return typeof term === 'string' && /^T\d{8}\.\d{4,}$/i.test(term.trim());
+}
+
+/** How far into a result set paging may read. Every page re-reads the ones before it. */
+export const MAX_PAGED_ROWS = 5000;
+
+/**
+ * One page of a search. Autotask pages by cursor, not by number, so this reads
+ * up to the end of the page asked for and returns the last part.
+ */
+async function queryPage<T>(
+  http: Pick<AutotaskHttpClient, 'query'>,
+  entity: string,
+  filters: QueryFilter[],
+  options: { page?: number; pageSize?: number },
+  maxPageSize: number
+): Promise<T[]> {
+  const page = Math.max(1, Math.floor(Number(options.page)) || 1);
+  const pageSize = Math.min(Math.max(1, Math.floor(Number(options.pageSize) || 25)), maxPageSize);
+  const end = page * pageSize;
+  if (page > 1 && end > MAX_PAGED_ROWS) {
+    throw new Error(`Page ${page} is too far in: paging stops after ${MAX_PAGED_ROWS} records. Narrow the search, for example with a shorter date range.`);
+  }
+  const rows = await http.query<T>(entity, filters.length > 0 ? filters : MATCH_ALL, { maxRecords: end });
+  return rows.slice(end - pageSize, end);
+}
+
+/**
  * Push an `eq` filter only when `value` is not `undefined`. Replaces the
  * `if (options.X !== undefined) filters.push({ op: 'eq', field: 'X', value: options.X })`
  * pattern that was previously duplicated across every search method.
@@ -261,25 +308,8 @@ export class AutotaskService {
         filters.push({ op: 'eq', field: 'classification', value: options.classification });
       }
 
-      const page = Math.max(1, options.page || 1);
-      const pageSize = Math.min(options.pageSize || 25, 200);
-      // Autotask's REST API paginates by cursor (nextPageUrl), not offset, and
-      // http.query walks cursors transparently until it hits maxRecords. To
-      // honor a caller's `page` argument we have to fetch up to (page*pageSize)
-      // records and slice. Wasteful at high page numbers but the only way to
-      // give offset-style semantics on top of a cursor API.
-      const targetEnd = page * pageSize;
-      const fetched = await http.query<AutotaskCompany>(
-        'Companies',
-        filters.length > 0 ? filters : MATCH_ALL,
-        { maxRecords: targetEnd }
-      );
-      const start = (page - 1) * pageSize;
-      const companies = fetched.slice(start, targetEnd);
-
-      this.logger.info(
-        `Retrieved ${companies.length} companies (page ${page}, pageSize ${pageSize}, fetched ${fetched.length} to slice)`
-      );
+      const companies = await queryPage<AutotaskCompany>(http, 'Companies', filters, options, 200);
+      this.logger.info(`Retrieved ${companies.length} companies`);
       return companies;
     } catch (error) {
       this.logger.error('Failed to search companies:', error);
@@ -373,14 +403,9 @@ export class AutotaskService {
         filters.push({ op: 'eq', field: 'isActive', value: options.isActive });
       }
 
-      const pageSize = Math.min(options.pageSize || 25, 200);
-      const contacts = await http.query<AutotaskContact>(
-        'Contacts',
-        filters.length > 0 ? filters : MATCH_ALL,
-        { maxRecords: pageSize }
-      );
+      const contacts = await queryPage<AutotaskContact>(http, 'Contacts', filters, options, 200);
 
-      this.logger.info(`Retrieved ${contacts.length} contacts (pageSize ${pageSize})`);
+      this.logger.info(`Retrieved ${contacts.length} contacts`);
       return contacts;
     } catch (error) {
       this.logger.error('Failed to search contacts:', error);
@@ -478,21 +503,23 @@ export class AutotaskService {
 
       const filters: QueryFilter[] = [];
 
-      if (options.searchTerm) {
+      const searchTerm = options.searchTerm?.trim();
+      if (searchTerm) {
         // Ticket-number prefix OR title substring, so a title phrase does not
         // read as "no such ticket".
         filters.push({
           op: 'or',
           items: [
-            { op: 'beginsWith', field: 'ticketNumber', value: options.searchTerm },
-            { op: 'contains', field: 'title', value: options.searchTerm },
+            { op: 'beginsWith', field: 'ticketNumber', value: searchTerm },
+            { op: 'contains', field: 'title', value: searchTerm },
           ],
         });
       }
 
       if (options.status !== undefined) {
         filters.push({ op: 'eq', field: 'status', value: options.status });
-      } else {
+      } else if (!isTicketNumber(searchTerm)) {
+        // Someone who gives a whole ticket number wants that ticket, finished or not.
         filters.push({ op: 'noteq', field: 'status', value: 5 }); // 5 = Complete (Autotask REST uses 'noteq', not 'ne')
       }
 
@@ -530,11 +557,10 @@ export class AutotaskService {
         filters.push({ op: 'gte', field: 'lastActivityDate', value: options.lastActivityAfter });
       }
 
-      const pageSize = Math.min(options.pageSize || 25, 500);
-      const tickets = await http.query<AutotaskTicket>('Tickets', filters, { maxRecords: pageSize });
+      const tickets = await queryPage<AutotaskTicket>(http, 'Tickets', filters, options, 500);
       const optimized = tickets.map(t => this.optimizeTicketDataAggressive(t));
 
-      this.logger.info(`Retrieved ${optimized.length} tickets (pageSize ${pageSize})`);
+      this.logger.info(`Retrieved ${optimized.length} tickets`);
       return optimized;
     } catch (error) {
       this.logger.error('Failed to search tickets:', error);
@@ -645,7 +671,7 @@ export class AutotaskService {
       if (options.ticketId) {
         filters.push({ op: 'eq', field: 'ticketID', value: options.ticketId });
       }
-      const pageSize = options.pageSize || (filters.length > 0 ? 25 : 10);
+      const pageSize = Math.max(1, options.pageSize || (filters.length > 0 ? 25 : 10));
       return await http.query<AutotaskTicketCharge>(
         'TicketCharges',
         filters.length > 0 ? filters : MATCH_ALL,
@@ -953,12 +979,7 @@ export class AutotaskService {
       }
       mergeFilterEscapeHatch(filters, options.filter);
 
-      const pageSize = Math.min(options.pageSize || 25, 100);
-      const projects = await http.query<AutotaskProject>(
-        'Projects',
-        filters.length > 0 ? filters : MATCH_ALL,
-        { maxRecords: pageSize }
-      );
+      const projects = await queryPage<AutotaskProject>(http, 'Projects', filters, options, 100);
       const optimized = projects.map(p => this.optimizeProjectData(p));
       this.logger.info(`Retrieved ${optimized.length} projects`);
       return optimized;
@@ -1108,7 +1129,7 @@ export class AutotaskService {
     throw new Error(`Resource ${resourceId} holds ${roles.length} active roles and Autotask needs exactly one: ${list}. Pass roleName (or roleID) to choose.`);
   }
 
-  async searchResources(options: AutotaskQueryOptions = {}): Promise<AutotaskResource[]> {
+  async searchResources(options: AutotaskQueryOptions & { resourceType?: string | number } = {}): Promise<AutotaskResource[]> {
     const http = await this.ensureClient();
     try {
       this.logger.debug('Searching resources with options:', options);
@@ -1123,12 +1144,13 @@ export class AutotaskService {
           ]
         });
       }
-      const pageSize = Math.min(options.pageSize || 25, 500);
-      const resources = await http.query<AutotaskResource>(
-        'Resources',
-        filters.length > 0 ? filters : MATCH_ALL,
-        { maxRecords: pageSize }
-      );
+      if (options.isActive !== undefined) {
+        filters.push({ op: 'eq', field: 'isActive', value: trueOrFalse('isActive', options.isActive) });
+      }
+      if (options.resourceType !== undefined) {
+        filters.push({ op: 'eq', field: 'resourceType', value: resourceTypeName(options.resourceType) });
+      }
+      const resources = await queryPage<AutotaskResource>(http, 'Resources', filters, options, 500);
       this.logger.info(`Retrieved ${resources.length} resources`);
       return resources;
     } catch (error) {
@@ -1810,23 +1832,9 @@ export class AutotaskService {
       }
       mergeFilterEscapeHatch(filters, options.filter);
 
-      // Honor `page` via fetch-and-slice over http.query's cursor pagination —
-      // same pattern as searchCompanies (#101). Autotask's REST API has no
-      // native offset, so we fetch up to page*pageSize and slice.
-      const page = Math.max(1, o.page || 1);
-      const pageSize = Math.min(options.pageSize || 25, 100);
-      const targetEnd = page * pageSize;
-      const fetched = await http.query<AutotaskTask>(
-        'Tasks',
-        filters.length > 0 ? filters : MATCH_ALL,
-        { maxRecords: targetEnd }
-      );
-      const start = (page - 1) * pageSize;
-      const tasks = fetched.slice(start, targetEnd);
+      const tasks = await queryPage<AutotaskTask>(http, 'Tasks', filters, options, 100);
       const optimized = tasks.map(t => this.optimizeTaskData(t));
-      this.logger.info(
-        `Retrieved ${optimized.length} tasks (page ${page}, pageSize ${pageSize}, fetched ${fetched.length} to slice)`
-      );
+      this.logger.info(`Retrieved ${optimized.length} tasks`);
       return optimized;
     } catch (error) {
       this.logger.error('Failed to search tasks:', error);
@@ -3074,12 +3082,7 @@ export class AutotaskService {
         filters.push({ op: 'lte', field: 'postedDate', value: (options as any).postedBefore });
       }
 
-      const pageSize = Math.min(options.pageSize || 25, 500);
-      const items = await http.query<AutotaskBillingItem>(
-        'BillingItems',
-        filters.length > 0 ? filters : MATCH_ALL,
-        { maxRecords: pageSize }
-      );
+      const items = await queryPage<AutotaskBillingItem>(http, 'BillingItems', filters, options, 500);
       this.logger.info(`Retrieved ${items.length} billing items`);
       return items;
     } catch (error) {
@@ -3111,12 +3114,7 @@ export class AutotaskService {
         filters.push({ op: 'lte', field: 'approvalDateTime', value: (options as any).approvedBefore });
       }
 
-      const pageSize = Math.min(options.pageSize || 25, 500);
-      const items = await http.query<AutotaskBillingItemApprovalLevel>(
-        'BillingItemApprovalLevels',
-        filters.length > 0 ? filters : MATCH_ALL,
-        { maxRecords: pageSize }
-      );
+      const items = await queryPage<AutotaskBillingItemApprovalLevel>(http, 'BillingItemApprovalLevels', filters, options, 500);
       this.logger.info(`Retrieved ${items.length} billing item approval levels`);
       return items;
     } catch (error) {
@@ -3160,12 +3158,7 @@ export class AutotaskService {
         filters.push({ op: 'eq', field: 'isNonBillable', value: !(options as any).billable });
       }
 
-      const pageSize = Math.min(options.pageSize || 25, 500);
-      const items = await http.query<AutotaskTimeEntry>(
-        'TimeEntries',
-        filters.length > 0 ? filters : MATCH_ALL,
-        { maxRecords: pageSize }
-      );
+      const items = await queryPage<AutotaskTimeEntry>(http, 'TimeEntries', filters, options, 500);
       this.logger.info(`Retrieved ${items.length} time entries`);
       return items;
     } catch (error) {
