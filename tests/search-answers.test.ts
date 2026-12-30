@@ -59,10 +59,10 @@ describe('page', () => {
     expect(await ids(3)).toEqual([21, 22, 23, 24, 25]);
   });
 
-  test('past the end says the earlier pages had everything', async () => {
+  test('past the end says to check page 1', async () => {
     const r = await nested(autotaskWith(5), 'autotask_search_time_entries', { page: 2, pageSize: 10 });
     expect(r.isError).toBeFalsy();
-    expect(bodyOf(r)).toEqual({ message: 'Nothing on page 2: the earlier pages had all the results.', data: [] });
+    expect(bodyOf(r)).toEqual({ message: "Nothing on page 2. Check page 1 if you haven't.", data: [] });
   });
 
   test('too far in is refused before anything is read', async () => {
@@ -93,6 +93,12 @@ describe('there may be more', () => {
     expect(message).toMatch(/may be more/);
     expect(message).not.toMatch(/page:/);
   });
+});
+
+test.each(['autotask_search_tickets', 'autotask_search_ticket_charges'])('%s never asks Autotask for a negative number of rows', async (tool) => {
+  const r = await nested(autotaskWith(0), tool, { pageSize: -5 });
+  expect(queries.map(q => q.body.MaxRecords)).toEqual([1]);
+  expect(bodyOf(r).message).not.toMatch(/may be more/);
 });
 
 describe('completed tickets', () => {
@@ -129,7 +135,7 @@ describe('nothing found', () => {
     for (const r of [await h.callTool('autotask_search_tickets', { queueID: 8 }), await nested(h, 'autotask_search_tickets', { queueID: 8 })]) {
       expect(r.isError).toBeFalsy();
       expect(bodyOf(r).data).toEqual([]);
-      expect(bodyOf(r).message).toMatch(/No tickets found.*queueID=8.*zero results.*do not guess.*Completed tickets are not included/);
+      expect(bodyOf(r).message).toMatch(/No tickets found.*queueID=8.*zero results\. Do not guess.*may not be allowed to see them.*Completed tickets are not included/);
     }
   });
 
@@ -146,6 +152,17 @@ describe('autotask_search_resources', () => {
     expect(filterOf('Resources')).toEqual([
       { op: 'eq', field: 'isActive', value: false }, { op: 'eq', field: 'resourceType', value: 'Contractor' },
     ]);
+  });
+
+  test.each([['false', false], ['true', true], [0, false], [1, true]])('reads isActive %j as %j', async (sent, want) => {
+    await nested(autotaskWith(1), 'autotask_search_resources', { isActive: sent });
+    expect(filterOf('Resources')).toEqual([{ op: 'eq', field: 'isActive', value: want }]);
+  });
+
+  test('refuses an isActive that is neither', async () => {
+    const r = await nested(autotaskWith(1), 'autotask_search_resources', { isActive: 'yes please' });
+    expect(r.isError).toBe(true);
+    expect(r.content[0]!.text).toMatch(/must be true or false/);
   });
 
   test('still takes the numbers it used to describe, and refuses anything else', async () => {

@@ -2351,7 +2351,7 @@ export class AutotaskToolHandler {
     const properties = TOOL_DEFINITIONS.find(t => t.name === name)?.inputSchema.properties as Record<string, any> | undefined;
     if (!properties?.pageSize) return undefined;
     const fallback = name === 'autotask_search_ticket_charges' && !args.ticketId ? 10 : 25;
-    return Math.min(Number(args.pageSize) || fallback, properties.pageSize.maximum ?? Infinity);
+    return Math.min(Math.max(1, Number(args.pageSize) || fallback), properties.pageSize.maximum ?? Infinity);
   }
 
   /**
@@ -2371,8 +2371,8 @@ export class AutotaskToolHandler {
         .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
         .join(', ');
       notes.push(page > 1
-        ? `Nothing on page ${page}: the earlier pages had all the results.`
-        : `No ${entityLabel} found matching search criteria${criteria ? `: ${criteria}` : ''}. The search worked and returned zero results — do not guess or fabricate data.`);
+        ? `Nothing on page ${page}. Check page 1 if you haven't.`
+        : `No ${entityLabel} found matching search criteria${criteria ? `: ${criteria}` : ''}. Autotask returned zero results. Do not guess or fabricate data. If you expected some, the account may not be allowed to see them.`);
     }
 
     const pageSize = this.effectivePageSize(name, args);

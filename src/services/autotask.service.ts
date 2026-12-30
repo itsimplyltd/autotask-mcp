@@ -77,6 +77,14 @@ function resourceTypeName(type: string | number): string {
   return name;
 }
 
+/** Text "false" is truthy, so a plain Boolean() would search for the opposite. */
+function trueOrFalse(name: string, value: unknown): boolean {
+  const text = String(value).trim().toLowerCase();
+  if (text === 'true' || text === '1') return true;
+  if (text === 'false' || text === '0') return false;
+  throw new Error(`${name} must be true or false, not ${JSON.stringify(value)}.`);
+}
+
 /** A whole ticket number, such as T20260414.0108. */
 export function isTicketNumber(term: unknown): boolean {
   return typeof term === 'string' && /^T\d{8}\.\d{4,}$/i.test(term.trim());
@@ -97,7 +105,7 @@ async function queryPage<T>(
   maxPageSize: number
 ): Promise<T[]> {
   const page = Math.max(1, Math.floor(Number(options.page)) || 1);
-  const pageSize = Math.min(Number(options.pageSize) || 25, maxPageSize);
+  const pageSize = Math.min(Math.max(1, Math.floor(Number(options.pageSize) || 25)), maxPageSize);
   const end = page * pageSize;
   if (page > 1 && end > MAX_PAGED_ROWS) {
     throw new Error(`Page ${page} is too far in: paging stops after ${MAX_PAGED_ROWS} records. Narrow the search, for example with a shorter date range.`);
@@ -663,7 +671,7 @@ export class AutotaskService {
       if (options.ticketId) {
         filters.push({ op: 'eq', field: 'ticketID', value: options.ticketId });
       }
-      const pageSize = options.pageSize || (filters.length > 0 ? 25 : 10);
+      const pageSize = Math.max(1, options.pageSize || (filters.length > 0 ? 25 : 10));
       return await http.query<AutotaskTicketCharge>(
         'TicketCharges',
         filters.length > 0 ? filters : MATCH_ALL,
@@ -1137,7 +1145,7 @@ export class AutotaskService {
         });
       }
       if (options.isActive !== undefined) {
-        filters.push({ op: 'eq', field: 'isActive', value: Boolean(options.isActive) });
+        filters.push({ op: 'eq', field: 'isActive', value: trueOrFalse('isActive', options.isActive) });
       }
       if (options.resourceType !== undefined) {
         filters.push({ op: 'eq', field: 'resourceType', value: resourceTypeName(options.resourceType) });
