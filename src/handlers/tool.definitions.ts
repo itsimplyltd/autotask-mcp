@@ -538,7 +538,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
         },
         status: {
           type: 'number',
-          description: 'Filter by ticket status ID (omit for all open tickets)'
+          description: 'Filter by ticket status ID. If you leave it out, completed tickets (status 5) are not returned, unless searchTerm is a whole ticket number.'
         },
         priority: {
           type: 'number',
@@ -1386,8 +1386,9 @@ export const TOOL_DEFINITIONS: McpTool[] = [
           
         },
         resourceType: {
-          type: 'number',
-          description: 'Filter by resource type (1=Employee, 2=Contractor, 3=Temporary)'
+          type: 'string',
+          enum: ['Employee', 'Contractor'],
+          description: 'Filter by resource type'
         },
         page: {
           type: 'number',

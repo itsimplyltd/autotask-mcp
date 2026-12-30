@@ -2,7 +2,7 @@ import { Server } from "@modelcontextprotocol/server";
 
 // Autotask Tool Handler
 // Handles MCP tool calls for Autotask operations (search, create, update)
-import { AutotaskService } from '../services/autotask.service.js';
+import { AutotaskService, isTicketNumber } from '../services/autotask.service.js';
 import { AutotaskAcceptedWithoutIdError, AutotaskRateLimitError, AutotaskUnknownOutcomeError } from '../services/autotask-http.js';
 import { PicklistCache, PicklistValue } from '../services/picklist.cache.js';
 import { Logger } from '../utils/logger.js';
@@ -2306,7 +2306,7 @@ export class AutotaskToolHandler {
         const nested = await handler(nestedArgs);
         const notFoundMsg = this.buildNotFoundMessage(toolName, nestedArgs, nested.result);
         if (notFoundMsg) throw new Error(notFoundMsg);
-        return nested;
+        return { ...nested, message: this.withSearchNotes(nested.message, nested.result, this.describeSearch(toolName, nestedArgs, nested.result)) };
       }],
 
       // Intent-based router
@@ -2319,8 +2319,9 @@ export class AutotaskToolHandler {
   }
 
   /**
-   * Build a human-readable "not found" error message from the tool name and arguments.
-   * Returns null if the result is NOT empty (i.e. no error needed).
+   * Build a human-readable "not found" error message for a single-record tool.
+   * Returns null if the record was found. An empty search is an answer, not an
+   * error: see describeSearch.
    */
   private buildNotFoundMessage(name: string, args: Record<string, any>, result: any): string | null {
     // Single-entity "get" tools: result is null/undefined
@@ -2337,22 +2338,53 @@ export class AutotaskToolHandler {
       return `No ${entityLabel} found${idInfo}. Verify the ID is correct.`;
     }
 
-    // Search tools: result is an empty array
-    const isSearchTool = name.startsWith('autotask_search_') || name === 'autotask_search_tickets';
-    if (isSearchTool && Array.isArray(result) && result.length === 0) {
-      const entityLabel = name
-        .replace('autotask_search_', '')
-        .replace(/_/g, ' ');
-      // Build a summary of the search criteria
+    return null;
+  }
+
+  private withSearchNotes(message: string, result: any, notes: string): string {
+    if (!notes) return message;
+    return result.length === 0 ? notes : `${message}. ${notes}`;
+  }
+
+  /** The page size a search really used, or undefined if the tool has none. */
+  private effectivePageSize(name: string, args: Record<string, any>): number | undefined {
+    const properties = TOOL_DEFINITIONS.find(t => t.name === name)?.inputSchema.properties as Record<string, any> | undefined;
+    if (!properties?.pageSize) return undefined;
+    const fallback = name === 'autotask_search_ticket_charges' && !args.ticketId ? 10 : 25;
+    return Math.min(Number(args.pageSize) || fallback, properties.pageSize.maximum ?? Infinity);
+  }
+
+  /**
+   * What a caller needs to know about a search beyond its rows: that it found
+   * nothing, that there may be more, or that completed tickets were left out.
+   * Returns '' when there is nothing to add, and for tools that are not searches.
+   */
+  private describeSearch(name: string, args: Record<string, any>, result: any): string {
+    if (!name.startsWith('autotask_search_') || !Array.isArray(result)) return '';
+    const notes: string[] = [];
+    const page = Math.max(1, Math.floor(Number(args.page)) || 1);
+
+    if (result.length === 0) {
+      const entityLabel = name.replace('autotask_search_', '').replace(/_/g, ' ');
       const criteria = Object.entries(args)
         .filter(([, v]) => v !== undefined && v !== null && v !== '')
         .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
         .join(', ');
-      const criteriaInfo = criteria ? `: ${criteria}` : '';
-      return `No ${entityLabel} found matching search criteria${criteriaInfo}. The search returned zero results — do not guess or fabricate data.`;
+      notes.push(page > 1
+        ? `Nothing on page ${page}: the earlier pages had all the results.`
+        : `No ${entityLabel} found matching search criteria${criteria ? `: ${criteria}` : ''}. The search worked and returned zero results — do not guess or fabricate data.`);
     }
 
-    return null;
+    const pageSize = this.effectivePageSize(name, args);
+    if (pageSize !== undefined && result.length >= pageSize) {
+      const hasPage = 'page' in (TOOL_DEFINITIONS.find(t => t.name === name)?.inputSchema.properties ?? {});
+      notes.push(`There may be more than these ${result.length}, which are the lowest IDs, usually the oldest. ${hasPage ? `Use page:${page + 1}, a larger pageSize or a narrower search.` : 'Use a larger pageSize or a narrower search.'}`);
+    }
+
+    if (name === 'autotask_search_tickets' && args.status === undefined && !isTicketNumber(args.searchTerm)) {
+      notes.push('Completed tickets are not included. Search again with status 5 for those.');
+    }
+    return notes.join(' ');
   }
 
   /** Accept either spelling of an ID argument (ticketId, ticketID) on read-only tools. */
@@ -2411,7 +2443,9 @@ export class AutotaskToolHandler {
         ? args.toolName
         : name;
 
-      const { result, message } = await handler(args);
+      const { result, message: baseMessage } = await handler(args);
+      const searchNotes = this.describeSearch(name, args, result);
+      const message = this.withSearchNotes(baseMessage, result, searchNotes);
 
       // Confirmation-card previews: the card travels in result _meta
       // (itsl/card), never structuredContent; the model gets a plain-text summary that
@@ -2430,7 +2464,7 @@ export class AutotaskToolHandler {
         });
       }
 
-      // Check for empty/not-found results and return explicit error to prevent hallucination
+      // A record that isn't there is an error; a search that finds nothing is not.
       const notFoundMsg = this.buildNotFoundMessage(name, args, result);
       if (notFoundMsg) {
         this.logger.debug(`Not-found result for ${name}: ${notFoundMsg}`);
@@ -2439,12 +2473,13 @@ export class AutotaskToolHandler {
 
       // Format and enhance response
       let responseText: string;
-      if (COMPACT_SEARCH_TOOLS.has(name) && Array.isArray(result)) {
+      if (COMPACT_SEARCH_TOOLS.has(name) && Array.isArray(result) && result.length > 0) {
         const entityType = detectEntityType(name);
         if (entityType) {
           const compact = formatCompactResponse(result, entityType, {
             page: args.page,
-            pageSize: args.pageSize,
+            pageSize: this.effectivePageSize(name, args),
+            notes: searchNotes,
           });
           compact.items = await this.enhanceItems(compact.items);
           responseText = JSON.stringify(compact);
