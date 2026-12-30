@@ -14,7 +14,7 @@ jest.mock('autotask-node', () => ({
 import { AutotaskToolHandler } from '../src/handlers/tool.handler';
 import { AutotaskService } from '../src/services/autotask.service';
 import { AutotaskHttpClient } from '../src/services/autotask-http';
-import { validateToolArguments, suggestParam } from '../src/utils/arg-validation';
+import { correctIdCase, validateToolArguments, suggestParam } from '../src/utils/arg-validation';
 import { Logger } from '../src/utils/logger';
 import type { McpServerConfig } from '../src/types/mcp';
 import { _resetZoneUrlCache } from '../src/utils/config';
@@ -353,5 +353,57 @@ describe('createContact uses the Companies/{id}/Contacts child route', () => {
     const fetchMock = mockFetch();
     await expect(service().createContact({ firstName: 'A', lastName: 'B' } as any)).rejects.toThrow(/companyID is required/);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('ID arguments spelled with the other case', () => {
+  const schema = { properties: { ticketId: {}, resourceID: {}, title: {} } };
+  const setup = () => {
+    const service = new AutotaskService(config, logger);
+    return { service, handler: new AutotaskToolHandler(service, logger) };
+  };
+
+  it('renames only ID arguments, and only when it is clear which one was meant', () => {
+    expect(correctIdCase(schema, { ticketID: 1, resourceId: 0 })).toEqual({ ticketId: 1, resourceID: 0 });
+    for (const args of [
+      { ticketId: 1, ticketID: 2 },
+      { ticketID: 1, TicketId: 2 },
+      { Title: 'x' },
+      { ticket_id: 1 },
+      { id: 1 },
+    ]) {
+      expect(correctIdCase(schema, args)).toEqual(args);
+    }
+    expect(correctIdCase({ properties: { fooId: {}, fooID: {} } }, { FooId: 1 })).toEqual({ FooId: 1 });
+  });
+
+  it('a look-up accepts it, directly and through execute_tool', async () => {
+    const { service, handler } = setup();
+    const get = jest.spyOn(service, 'getServiceCall').mockResolvedValue({ id: 7 } as any);
+    expect((await executeTool(handler, 'autotask_get_service_call', { serviceCallID: 7 })).isError).toBeFalsy();
+    expect((await handler.callTool('autotask_get_service_call', { serviceCallID: 7 })).isError).toBeFalsy();
+    expect(get.mock.calls).toEqual([[7], [7]]);
+  });
+
+  it('a look-up given both spellings is refused', async () => {
+    const { service, handler } = setup();
+    const get = jest.spyOn(service, 'getServiceCall');
+    const res = await executeTool(handler, 'autotask_get_service_call', { serviceCallId: 7, serviceCallID: 8 });
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain('unknown parameter: serviceCallID');
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['autotask_update_service_call', 'updateServiceCall', { serviceCallID: 7, description: 'x' }, 'serviceCallId'],
+    ['autotask_update_ticket', 'updateTicket', { ticketID: 7, title: 'x' }, 'ticketId'],
+  ] as const)('%s still needs the exact name, because the gateway checks it', async (tool, method, args, right) => {
+    const { service, handler } = setup();
+    const update = jest.spyOn(service, method as any);
+    for (const res of [await executeTool(handler, tool, args), await handler.callTool(tool, args)]) {
+      expect(res.isError).toBe(true);
+      expect(res.content[0].text).toContain(`did you mean '${right}'`);
+    }
+    expect(update).not.toHaveBeenCalled();
   });
 });
