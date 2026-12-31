@@ -232,6 +232,17 @@ describe('Lazy Loading - Tool Handler', () => {
     }
   });
 
+  test('the contract milestone tools are found through discovery, not listed up front', async () => {
+    const service = new AutotaskService(mockConfig, mockLogger);
+    const handler = new AutotaskToolHandler(service, mockLogger, true);
+    const tools = ['autotask_create_contract_milestone', 'autotask_update_contract_milestone'];
+    const listed = (await handler.listTools()).map(t => t.name);
+    const found = await handler.callTool('autotask_list_category_tools', { category: 'financial', query: 'milestone' });
+    const names = JSON.parse(found.content[0].text).data.map((t: any) => t.name);
+    expect(names.sort()).toEqual(tools);
+    for (const tool of tools) expect(listed).not.toContain(tool);
+  });
+
   test('autotask_list_category_tools should error for invalid category', async () => {
     const service = new AutotaskService(mockConfig, mockLogger);
     const handler = new AutotaskToolHandler(service, mockLogger, true);

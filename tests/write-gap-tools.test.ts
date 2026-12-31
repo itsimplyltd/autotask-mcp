@@ -47,8 +47,8 @@ function sent(fetchMock: jest.SpyInstance): Array<{ route: string; body?: any }>
   });
 }
 
-async function call(name: string, args: Record<string, unknown>) {
-  const fetchMock = mockFetchOk();
+async function call(name: string, args: Record<string, unknown>, reply?: unknown) {
+  const fetchMock = mockFetchOk(reply);
   const handler = new AutotaskToolHandler(new AutotaskService(config, logger), logger);
   const result = await handler.callTool(name, args);
   return { result, requests: sent(fetchMock), text: result.content[0]!.text };
@@ -66,6 +66,9 @@ interface Case {
   /** Arguments that go into the request path. */
   pathIds: string[];
   destructive?: boolean;
+  /** For a tool that reads before and after it writes: what every request is answered with, and the read. */
+  reply?: unknown;
+  read?: { route: string; body?: unknown };
 }
 
 const CASES: Case[] = [
@@ -103,6 +106,23 @@ const CASES: Case[] = [
     args: { id: 7, contractID: 41, unitPrice: 12 },
     request: { route: 'PATCH /Contracts/41/Services', body: { id: 7, contractID: 41, unitPrice: 12 } },
     required: ['id', 'contractID'], pathIds: ['contractID'],
+  },
+  {
+    tool: 'autotask_create_contract_milestone', category: 'financial',
+    args: { contractID: 41, title: 't', amount: 10, dateDue: '2030-01-01', status: 1, isInitialPayment: false },
+    request: {
+      route: 'POST /Contracts/41/Milestones',
+      body: { contractID: 41, title: 't', amount: 10, dateDue: '2030-01-01', status: 1, isInitialPayment: false },
+    },
+    required: ['contractID', 'title', 'amount', 'dateDue', 'status', 'isInitialPayment'], pathIds: ['contractID'],
+  },
+  {
+    tool: 'autotask_update_contract_milestone', category: 'financial',
+    args: { id: 7, contractID: 41, amount: 12 },
+    request: { route: 'PATCH /Contracts/41/Milestones', body: { id: 7, contractID: 41, amount: 12 } },
+    required: ['id', 'contractID'], pathIds: ['contractID'],
+    reply: { items: [{ id: 7, contractID: 41, amount: 10, status: 1 }] },
+    read: { route: 'POST /ContractMilestones/query', body: { filter: [{ op: 'eq', field: 'id', value: 7 }], MaxRecords: 1 } },
   },
   {
     tool: 'autotask_create_contract_service_adjustment', category: 'financial',
@@ -158,9 +178,9 @@ describe.each(CASES)('$tool', (c) => {
   const def = () => TOOL_DEFINITIONS.find((t) => t.name === c.tool)!;
 
   test('sends exactly this request', async () => {
-    const { result, requests } = await call(c.tool, c.args);
+    const { result, requests } = await call(c.tool, c.args, c.reply);
     expect(result.isError).toBeFalsy();
-    expect(requests).toEqual([c.request]);
+    expect(requests).toEqual(c.read ? [c.read, c.request, c.read] : [c.request]);
   });
 
   test('is listed in its category with the required arguments', () => {

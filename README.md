@@ -489,6 +489,7 @@ The server provides 140 tools for interacting with Autotask:
 - `autotask_create_contract` / `autotask_create_contracts_bulk` - Create contract shells, one or many
 - `autotask_update_contract` - Update a contract (e.g. extend/renew end date)
 - `autotask_create_contract_service` / `autotask_update_contract_service` - Manage contract service lines
+- `autotask_create_contract_milestone` / `autotask_update_contract_milestone` - Manage contract milestones. Setting Ready to Bill, or changing the amount of a milestone already there, needs `confirmReadyToBill`
 - `autotask_create_contract_service_adjustment` - Change a contract service quantity from a date (the change, not the new total)
 - `autotask_create_service` / `autotask_update_service` - Create and update catalogue services
 

@@ -88,6 +88,8 @@ describe('contract tool definitions (issue #237)', () => {
         'autotask_update_contract',
         'autotask_create_contract_service',
         'autotask_update_contract_service',
+        'autotask_create_contract_milestone',
+        'autotask_update_contract_milestone',
       ])
     );
   });

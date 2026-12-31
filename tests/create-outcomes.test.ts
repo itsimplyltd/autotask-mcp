@@ -49,6 +49,7 @@ afterEach(() => jest.restoreAllMocks());
 const CREATES: Array<[string, Record<string, unknown>]> = [
   ['autotask_create_contract_service_adjustment', { contractID: 41, effectiveDate: '2030-01-01', unitChange: 1, contractServiceID: 7 }],
   ['autotask_create_contract_service', { contractID: 41, serviceID: 2, unitPrice: 0 }],
+  ['autotask_create_contract_milestone', { contractID: 41, title: 't', amount: 1, dateDue: '2030-01-01', status: 1, isInitialPayment: false }],
   ['autotask_create_service', { name: 'n', billingCodeID: 1, periodType: 2, unitPrice: 0 }],
   ['autotask_create_ticket_note', { ticketId: 5, title: 't', description: 'd', noteType: 1, publish: 1 }],
   ['autotask_create_task_secondary_resource', { taskID: 5, resourceID: 6, roleID: 7 }],

@@ -2,6 +2,7 @@
 
 ### Added
 
+- **Contract milestone tools.** `autotask_create_contract_milestone` and `autotask_update_contract_milestone`. Setting Ready to Bill, or changing the amount of a milestone already there, needs `confirmReadyToBill`. An update reads the milestone first, refuses a Billed one or one on another contract, sends only what differs and reads it back.
 - **More write tools.** `autotask_update_task`, `autotask_update_ticket_note`, `autotask_create_contract_service_adjustment`, `autotask_create_service`, `autotask_update_service`, `autotask_create_ticket_secondary_resource`, `autotask_create_task_secondary_resource` and `autotask_delete_ticket_attachment`.
 - **More fields on existing tools.** Ticket create and update, configuration item update, time entry update, task create and project update accept further Autotask fields, and the ticket and task previews carry them through. Sending null to `autotask_update_configuration_item` clears a link.
 

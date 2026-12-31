@@ -1655,6 +1655,43 @@ export class AutotaskService {
     }
   }
 
+  async getContractMilestone(id: number): Promise<Record<string, any> | null> {
+    const http = await this.ensureClient();
+    try {
+      const rows = await http.query<Record<string, any>>('ContractMilestones', [{ op: 'eq', field: 'id', value: id }], { maxRecords: 1 });
+      return rows[0] ?? null;
+    } catch (error) {
+      this.logger.error(`Failed to get contract milestone ${id}:`, error);
+      throw error;
+    }
+  }
+
+  async createContractMilestone(milestone: Record<string, any>): Promise<number> {
+    const http = await this.ensureClient();
+    try {
+      this.logger.debug('Creating contract milestone:', milestone);
+      // ContractMilestones is a child of Contracts: writes use the parent route.
+      const id = await http.childCreate('Contracts', milestone.contractID, 'Milestones', milestone);
+      this.logger.info(`ContractMilestone created with ID: ${id}`);
+      return id;
+    } catch (error) {
+      this.logger.error('Failed to create contract milestone:', error);
+      throw error;
+    }
+  }
+
+  async updateContractMilestone(contractID: number, id: number, changes: Record<string, any>): Promise<void> {
+    const http = await this.ensureClient();
+    try {
+      this.logger.debug(`Updating contract milestone ${id}:`, changes);
+      await http.childUpdate('Contracts', contractID, 'Milestones', id, { contractID, ...changes });
+      this.logger.info(`ContractMilestone ${id} updated successfully`);
+    } catch (error) {
+      this.logger.error(`Failed to update contract milestone ${id}:`, error);
+      throw error;
+    }
+  }
+
   async createContractServiceAdjustment(adjustment: Record<string, any>): Promise<number> {
     const http = await this.ensureClient();
     try {

@@ -13,6 +13,10 @@ import { TOOL_DEFINITIONS, TOOL_CATEGORIES } from './tool.definitions.js';
 import { buildCardMeta, buildTicketCard, resolveWebBase, fetchRecentTicketNotes, withCardModelNote, type RecentTicketNotes, type TicketCard } from './card.builder.js';
 import { assertEntityValid } from './entity-validation.js';
 import {
+  assertMilestoneStatus, createMilestoneGuarded, updateMilestoneGuarded, NotConfirmedError,
+  MILESTONE_CREATE_FIELDS, MILESTONE_UPDATE_FIELDS,
+} from './contract-milestone.js';
+import {
   buildCompanyDraft,
   buildConfigurationItemDraft,
   buildContactDraft,
@@ -1780,6 +1784,18 @@ export class AutotaskToolHandler {
         return { result: id, message: `Successfully created contract service adjustment with ID: ${id}` };
       }],
 
+      // Contract milestones
+      ['autotask_create_contract_milestone', async (a) => {
+        assertMilestoneStatus(a.status);
+        return createMilestoneGuarded(pickGiven(a, MILESTONE_CREATE_FIELDS), a.confirmReadyToBill === true, s);
+      }],
+      ['autotask_update_contract_milestone', async (a) => {
+        assertMilestoneStatus(a.status);
+        const payload = pickGiven(a, MILESTONE_UPDATE_FIELDS);
+        assertHasChanges(payload, MILESTONE_UPDATE_FIELDS);
+        return updateMilestoneGuarded(a.id, a.contractID, payload, a.confirmReadyToBill === true, s);
+      }],
+
       // Service catalogue
       ['autotask_create_service', async (a) => {
         const id = await s.createService(pickGiven(a, SERVICE_FIELDS));
@@ -2490,7 +2506,8 @@ export class AutotaskToolHandler {
       } else if (Array.isArray(result)) {
         const enhanced = await this.enhanceItems(result);
         responseText = JSON.stringify({ message, data: enhanced });
-      } else if (markName === 'autotask_update_configuration_item' || markName === 'autotask_update_contact') {
+      } else if (markName === 'autotask_update_configuration_item' || markName === 'autotask_update_contact'
+        || markName === 'autotask_update_contract_milestone') {
         // A before/after report: nothing to name, so skip the company/resource enrichment.
         responseText = JSON.stringify({ message, data: result });
       } else if (result && typeof result === 'object' && !Array.isArray(result)) {
@@ -2536,6 +2553,13 @@ export class AutotaskToolHandler {
       if (error instanceof AutotaskAcceptedWithoutIdError) {
         this.logger.info(`${name}: accepted by Autotask, no ID returned`);
         return { content: [{ type: 'text', text: JSON.stringify({ message: error.message, data: null }) }] };
+      }
+      // Refused until the person confirms. An error, so it cannot pass for a write; it
+      // quotes what Autotask holds, so it is marked like any other result.
+      if (error instanceof NotConfirmedError) {
+        const inner = name === 'autotask_execute_tool' ? String(args.toolName) : name;
+        const text = JSON.stringify({ error: error.message, ...error.details, tool: inner });
+        return { content: [{ type: 'text', text: markUntrustedContent(inner, text) }], isError: true };
       }
       this.logger.error(`Tool execution failed for ${name}:`, error);
       if (error instanceof AutotaskUnknownOutcomeError) {

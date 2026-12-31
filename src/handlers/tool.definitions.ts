@@ -44,6 +44,16 @@ const CONTRACT_SHELL_PROPERTIES = {
 
 const CONTRACT_SHELL_REQUIRED = ['companyID', 'contractName', 'contractType', 'contractCategory', 'startDate', 'endDate'];
 
+const MILESTONE_HELP =
+  'Status is 1 In Progress, 2 Ready to Bill, 3 Billed. 2 puts the amount into billing: set it only when the person asked for that. ' +
+  'Autotask sets 3 when it bills. To find a milestone ID, call autotask_raw_request with method POST, path /ContractMilestones/query ' +
+  'and body {"filter":[{"op":"eq","field":"contractID","value":<contractID>}]}.';
+const MILESTONE_STATUS = { type: 'number', enum: [1, 2], description: '1 In Progress, 2 Ready to Bill' };
+const CONFIRM_READY_TO_BILL = {
+  type: 'boolean',
+  description: 'True only after the person has agreed to put this amount into billing (setting status 2, or changing the amount while at 2)'
+};
+
 export const TOOL_DEFINITIONS: McpTool[] = [
   // Connection testing
   {
@@ -4234,6 +4244,59 @@ export const TOOL_DEFINITIONS: McpTool[] = [
     }
   },
   {
+    name: 'autotask_create_contract_milestone',
+    description: `Add a milestone to a contract. ${MILESTONE_HELP}`,
+    annotations: {
+      title: 'Create contract milestone',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        contractID: { type: 'number', description: 'Parent contract ID' },
+        title: { type: 'string', description: 'Milestone title' },
+        amount: { type: 'number', description: 'Milestone amount' },
+        dateDue: { type: 'string', description: 'Date due (YYYY-MM-DD)' },
+        status: MILESTONE_STATUS,
+        isInitialPayment: { type: 'boolean', description: 'Whether this is the initial payment' },
+        description: { type: 'string', description: 'Milestone description' },
+        billingCodeID: { type: 'number', description: 'Billing code ID' },
+        organizationalLevelAssociationID: { type: 'number', description: 'Organisational level association ID' },
+        confirmReadyToBill: CONFIRM_READY_TO_BILL
+      },
+      required: ['contractID', 'title', 'amount', 'dateDue', 'status', 'isInitialPayment']
+    }
+  },
+  {
+    name: 'autotask_update_contract_milestone',
+    description: `Update a contract milestone. Pass only the fields to change. A Billed milestone cannot be changed. The milestone is read first and read back afterwards. ${MILESTONE_HELP}`,
+    annotations: {
+      title: 'Update contract milestone',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Milestone ID to update' },
+        contractID: { type: 'number', description: 'Parent contract ID' },
+        title: { type: 'string', description: 'Milestone title' },
+        description: { type: 'string', description: 'Milestone description' },
+        amount: { type: 'number', description: 'Milestone amount' },
+        dateDue: { type: 'string', description: 'Date due (YYYY-MM-DD)' },
+        status: MILESTONE_STATUS,
+        billingCodeID: { type: 'number', description: 'Billing code ID' },
+        confirmReadyToBill: CONFIRM_READY_TO_BILL
+      },
+      required: ['id', 'contractID']
+    }
+  },
+  {
     name: 'autotask_create_contract_service_adjustment',
     description: 'Change the quantity of a service on a contract from a given date. unitChange is the change in quantity (negative to reduce), not the new total. Pass exactly one of contractServiceID (a service line already on the contract) or serviceID (the service). Read the units with autotask_search_contract_service_units before and after. Autotask returns no ID for this change; never repeat it to check, because each call adds the units again.',
     annotations: {
@@ -4259,7 +4322,7 @@ export const TOOL_DEFINITIONS: McpTool[] = [
   },
   {
     name: 'autotask_raw_request',
-    description: 'Escape hatch for Autotask REST endpoints not yet wrapped by a typed tool. Prefer typed tools. It cannot create, change or delete contacts. The path is relative to the zone v1.0 base (https://webservices<N>.autotask.net/ATServicesRest/v1.0) and must not start with /v1.0. Searches are POST /{Entity}/query with a body of {"filter":[...]}. Example: POST /Companies/query {"filter":[{"op":"eq","field":"id","value":175}]}. Auth headers are added automatically. queryParams is a flat object of string/number/boolean values appended to the path.',
+    description: 'For reading endpoints that have no typed tool. Changes need a typed tool: the gateway in front of this server may refuse raw changes. It cannot create, change or delete contacts. The path is relative to the zone v1.0 base (https://webservices<N>.autotask.net/ATServicesRest/v1.0) and must not start with /v1.0. Searches are POST /{Entity}/query with a body of {"filter":[...]}. Example: POST /Companies/query {"filter":[{"op":"eq","field":"id","value":175}]}. Auth headers are added automatically. queryParams is a flat object of string/number/boolean values appended to the path.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -4439,7 +4502,7 @@ export const TOOL_CATEGORIES: Record<string, { description: string; tools: strin
   },
   financial: {
     description: 'Quotes, quote items, opportunities, invoices, and contracts',
-    tools: ['autotask_get_quote', 'autotask_search_quotes', 'autotask_preview_quote', 'autotask_create_quote', 'autotask_get_quote_item', 'autotask_search_quote_items', 'autotask_preview_quote_item', 'autotask_create_quote_item', 'autotask_update_quote_item', 'autotask_delete_quote_item', 'autotask_get_opportunity', 'autotask_search_opportunities', 'autotask_preview_opportunity', 'autotask_create_opportunity', 'autotask_update_opportunity', 'autotask_search_invoices', 'autotask_get_invoice_details', 'autotask_search_contracts', 'autotask_get_contract', 'autotask_list_expiring_contracts', 'autotask_search_contract_services', 'autotask_search_contract_service_units', 'autotask_search_contract_service_bundles', 'autotask_search_contract_service_bundle_units', 'autotask_get_contract_recurring_lines', 'autotask_preview_contract', 'autotask_create_contract', 'autotask_create_contracts_bulk', 'autotask_update_contract', 'autotask_preview_contract_service', 'autotask_create_contract_service', 'autotask_update_contract_service', 'autotask_create_contract_service_adjustment']
+    tools: ['autotask_get_quote', 'autotask_search_quotes', 'autotask_preview_quote', 'autotask_create_quote', 'autotask_get_quote_item', 'autotask_search_quote_items', 'autotask_preview_quote_item', 'autotask_create_quote_item', 'autotask_update_quote_item', 'autotask_delete_quote_item', 'autotask_get_opportunity', 'autotask_search_opportunities', 'autotask_preview_opportunity', 'autotask_create_opportunity', 'autotask_update_opportunity', 'autotask_search_invoices', 'autotask_get_invoice_details', 'autotask_search_contracts', 'autotask_get_contract', 'autotask_list_expiring_contracts', 'autotask_search_contract_services', 'autotask_search_contract_service_units', 'autotask_search_contract_service_bundles', 'autotask_search_contract_service_bundle_units', 'autotask_get_contract_recurring_lines', 'autotask_preview_contract', 'autotask_create_contract', 'autotask_create_contracts_bulk', 'autotask_update_contract', 'autotask_preview_contract_service', 'autotask_create_contract_service', 'autotask_update_contract_service', 'autotask_create_contract_milestone', 'autotask_update_contract_milestone', 'autotask_create_contract_service_adjustment']
   },
   products_and_services: {
     description: 'Products, services, and service bundles catalog, including creating and updating services',
