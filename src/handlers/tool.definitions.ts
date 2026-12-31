@@ -4477,7 +4477,7 @@ TOOL_DEFINITIONS.push(
 
 export const TOOL_CATEGORIES: Record<string, { description: string; tools: string[] }> = {
   utility: {
-    description: 'Connection testing, field/picklist discovery, and the raw REST escape hatch (autotask_raw_request) for endpoints not yet wrapped by a typed tool',
+    description: 'Connection testing, field/picklist discovery, and the raw REST request tool (autotask_raw_request) for reading endpoints that have no typed tool',
     tools: ['autotask_test_connection', 'autotask_list_queues', 'autotask_list_ticket_statuses', 'autotask_list_ticket_priorities', 'autotask_get_field_info', 'autotask_raw_request']
   },
   companies: {

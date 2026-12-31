@@ -1684,7 +1684,7 @@ export class AutotaskService {
     const http = await this.ensureClient();
     try {
       this.logger.debug(`Updating contract milestone ${id}:`, changes);
-      await http.childUpdate('Contracts', contractID, 'Milestones', id, { contractID, ...changes });
+      await http.childUpdate('Contracts', contractID, 'Milestones', id, changes);
       this.logger.info(`ContractMilestone ${id} updated successfully`);
     } catch (error) {
       this.logger.error(`Failed to update contract milestone ${id}:`, error);

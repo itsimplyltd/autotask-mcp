@@ -33,7 +33,7 @@ const READ = {
   route: 'POST /ContractMilestones/query',
   body: { filter: [{ op: 'eq', field: 'id', value: 7 }], MaxRecords: 1 },
 };
-const patch = (body: Record<string, unknown>) => ({ route: 'PATCH /Contracts/41/Milestones', body: { id: 7, contractID: 41, ...body } });
+const patch = (body: Record<string, unknown>) => ({ route: 'PATCH /Contracts/41/Milestones', body: { id: 7, ...body } });
 
 type Reply = { status?: number; body?: unknown };
 const found = (record: Record<string, unknown> = {}): Reply => ({ body: { items: [{ ...HELD, ...record }] } });

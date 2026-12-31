@@ -119,7 +119,7 @@ const CASES: Case[] = [
   {
     tool: 'autotask_update_contract_milestone', category: 'financial',
     args: { id: 7, contractID: 41, amount: 12 },
-    request: { route: 'PATCH /Contracts/41/Milestones', body: { id: 7, contractID: 41, amount: 12 } },
+    request: { route: 'PATCH /Contracts/41/Milestones', body: { id: 7, amount: 12 } },
     required: ['id', 'contractID'], pathIds: ['contractID'],
     reply: { items: [{ id: 7, contractID: 41, amount: 10, status: 1 }] },
     read: { route: 'POST /ContractMilestones/query', body: { filter: [{ op: 'eq', field: 'id', value: 7 }], MaxRecords: 1 } },
