@@ -264,7 +264,7 @@ describe('AutotaskHttpClient refuses writes without a valid record id', () => {
 
 describe('impersonation / permissions hint', () => {
   const impersonating = () =>
-    new AutotaskHttpClient('user@example.com', 'secret', 'CODE', API_URL, logger, 29682886);
+    new AutotaskHttpClient('user@example.com', 'secret', 'CODE', API_URL, logger, 12345678);
 
   it('is not appended to a failure the request itself caused', async () => {
     mockFetch(500, { errors: ['No matching records found'] });
@@ -276,7 +276,7 @@ describe('impersonation / permissions hint', () => {
   it('is appended, worded as a possible cause, on a 403', async () => {
     mockFetch(403, { errors: ['Forbidden'] });
     const err = (await impersonating().update('Tickets', 1, { priority: 1 }).catch((e: Error) => e)) as Error;
-    expect(err.message).toContain('29682886');
+    expect(err.message).toContain('12345678');
     expect(err.message).toContain('one possible cause');
   });
 

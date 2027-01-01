@@ -59,7 +59,7 @@ describe('assignedResourceRoleID reaches the ticket payload', () => {
 
     const result = await handler.callTool('autotask_create_ticket', {
       companyID: 1,
-      title: 'EDR disconnected',
+      title: 'Example ticket',
       description: 'Assigned with a role',
       dueDateTime: '2026-10-07T04:00:00Z',
       assignedResourceID: 40000001,

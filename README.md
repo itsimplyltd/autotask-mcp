@@ -222,7 +222,7 @@ AUTOTASK_INTEGRATION_CODE=your-integration-code
 # explicitly to override auto-detection (e.g. for an on-prem proxy).
 # AUTOTASK_API_URL=https://webservices2.autotask.net/atservicesrest/
 # Attribute notes and other supported writes to this Autotask resource (env mode)
-# AUTOTASK_IMPERSONATION_RESOURCE_ID=29682886
+# AUTOTASK_IMPERSONATION_RESOURCE_ID=12345678
 MCP_SERVER_NAME=autotask-mcp
 
 # Authentication mode
