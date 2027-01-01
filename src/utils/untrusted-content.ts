@@ -29,7 +29,7 @@
  * tool NOT listed here is wrapped (default-wrap): a new tool is untrusted until
  * someone decides otherwise, rather than silently unmarked until someone
  * remembers to list it (the allow-list this replaced let ~30 free-text tools
- * through, ATM-022).
+ * through).
  *
  * Only add a tool when its output is limited to IDs, numbers, enums, booleans,
  * timestamps, or strings authored by this organisation or by this server. When

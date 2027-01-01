@@ -1,4 +1,4 @@
-// ATM-022: autotask_execute_tool returned its inner handler's result under the
+// autotask_execute_tool returned its inner handler's result under the
 // OUTER tool name, so nested reads (ticket details, notes, raw_request...) went
 // out without the autotask-data marker. These tests pin marking to the tool
 // that actually ran, and the default-wrap policy.
@@ -41,7 +41,7 @@ function setup() {
   return { handler, service };
 }
 
-describe('ATM-022 untrusted markers follow the inner tool', () => {
+describe('untrusted markers follow the inner tool', () => {
   const OLD_ENV = process.env.AUTOTASK_UNTRUSTED_MARKERS;
   afterEach(() => {
     if (OLD_ENV === undefined) delete process.env.AUTOTASK_UNTRUSTED_MARKERS;

@@ -1,4 +1,4 @@
-# IT Simply gate (the IT Simply CI standard, 2026-11-12): one workflow, and its
+# CI gate: one workflow, and its
 # final job `gate` is the only required status check. `gate` passes only if every
 # job below succeeded: checks (registry signatures, runtime audit, build, tests),
 # gitleaks (full-history secret scan) and docker-build (image builds and boots).

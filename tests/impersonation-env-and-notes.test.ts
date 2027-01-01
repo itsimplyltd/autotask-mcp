@@ -161,9 +161,9 @@ describe('note writes carry the ImpersonationResourceId header', () => {
     ['project note', (s: AutotaskService) => s.createProjectNote(8, { title: 't', description: 'd', noteType: 1, publish: 1 }), /\/Projects\/8\/Notes$/],
     ['company note', (s: AutotaskService) => s.createCompanyNote(9, { title: 't', description: 'd', actionType: 1 }), /\/Companies\/9\/Notes$/],
   ])('%s is attributed to the impersonated resource', async (_label, write, urlPattern) => {
-    const { url, headers } = await postHeaders(write, 29682886);
+    const { url, headers } = await postHeaders(write, 12345678);
     expect(url).toMatch(urlPattern);
-    expect(headers.ImpersonationResourceId).toBe('29682886');
+    expect(headers.ImpersonationResourceId).toBe('12345678');
   });
 
   it('omits the header when not impersonating', async () => {

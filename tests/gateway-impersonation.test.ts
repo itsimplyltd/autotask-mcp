@@ -10,7 +10,7 @@ import { parseCredentialsFromHeaders, parseImpersonationResourceId } from '../sr
 
 describe('parseImpersonationResourceId', () => {
   it('accepts a positive integer', () => {
-    expect(parseImpersonationResourceId('29682886')).toBe(29682886);
+    expect(parseImpersonationResourceId('12345678')).toBe(12345678);
   });
 
   it('returns undefined when absent', () => {
@@ -51,9 +51,9 @@ describe('parseCredentialsFromHeaders: X-Impersonation-Resource-Id', () => {
   it('extracts the impersonation resource ID alongside the credentials', () => {
     const creds = parseCredentialsFromHeaders({
       ...base,
-      'x-impersonation-resource-id': '29682886',
+      'x-impersonation-resource-id': '12345678',
     });
-    expect(creds.impersonationResourceId).toBe(29682886);
+    expect(creds.impersonationResourceId).toBe(12345678);
     // Existing behaviour must be untouched.
     expect(creds.username).toBe('api-user@example.com');
     expect(creds.secret).toBe('secret');
@@ -103,8 +103,8 @@ describe('AutotaskHttpClient: outbound ImpersonationResourceId header', () => {
   }
 
   it('sends the header when a resource ID is configured', async () => {
-    const headers = await capturedHeaders(29682886);
-    expect(headers.ImpersonationResourceId).toBe('29682886');
+    const headers = await capturedHeaders(12345678);
+    expect(headers.ImpersonationResourceId).toBe('12345678');
   });
 
   it('omits the header entirely when no resource ID is configured', async () => {
@@ -161,9 +161,9 @@ describe('AutotaskHttpClient: error hint when impersonating', () => {
   }
 
   it('appends an actionable hint, without dropping the original error, when impersonating', async () => {
-    const err = await requestWithStatus(29682886, 403, '{"errors":["Forbidden"]}');
+    const err = await requestWithStatus(12345678, 403, '{"errors":["Forbidden"]}');
     expect(err.message).toContain('Forbidden');
-    expect(err.message).toContain('impersonating resource 29682886');
+    expect(err.message).toContain('impersonating resource 12345678');
     expect(err.message).toContain('Allow impersonation of resources with this security level');
   });
 
@@ -174,7 +174,7 @@ describe('AutotaskHttpClient: error hint when impersonating', () => {
   });
 
   it('still surfaces the real error as-is for an unrelated failure while impersonating', async () => {
-    const err = await requestWithStatus(29682886, 400, '{"errors":["Invalid field: fooBar"]}');
+    const err = await requestWithStatus(12345678, 400, '{"errors":["Invalid field: fooBar"]}');
     expect(err.message).toContain('Invalid field: fooBar');
     expect((err as Error & { status?: number }).status).toBe(400);
   });

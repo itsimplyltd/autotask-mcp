@@ -1,4 +1,4 @@
-// ITSL GW-001 (10 Oct 2026): rawRequest must refuse a path carrying a query
+// rawRequest must refuse a path carrying a query
 // string or fragment, raw or percent-encoded. A gateway read-tier check matched
 // the end of the path against /query, so "/Tickets/1/Notes?x=/query" reached
 // Autotask as a POST to /Tickets/1/Notes. Query parameters go in queryParams.
@@ -19,9 +19,9 @@ const makeClient = () =>
 
 beforeEach(() => _resetZoneUrlCache());
 
-describe('GW-001: rawRequest path has no query string or fragment', () => {
+describe('rawRequest path has no query string or fragment', () => {
   test.each([
-    '/Tickets/147679/Notes?x=/query',
+    '/Tickets/100002/Notes?x=/query',
     '/TicketNotes#/query',
     '/TicketNotes%3Fx=/query',
     '/TicketNotes%3fx=/query',

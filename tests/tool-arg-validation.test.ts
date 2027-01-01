@@ -1,4 +1,4 @@
-// Ticket 153715: autotask_execute_tool was called with `id` instead of
+// autotask_execute_tool was called with `id` instead of
 // `ticketId` for autotask_update_ticket. Nothing checked the arguments, so the
 // handler read ticketId as undefined, JSON.stringify dropped `id: undefined`
 // from the PATCH body, and Autotask answered HTTP 500 "No matching records
@@ -99,14 +99,14 @@ describe('execute_tool argument validation', () => {
     return { updateSpy, handler: new AutotaskToolHandler(service, logger) };
   }
 
-  it('rejects `id` for update_ticket with a did-you-mean error and makes no HTTP call (ticket 153715)', async () => {
+  it('rejects `id` for update_ticket with a did-you-mean error and makes no HTTP call', async () => {
     const fetchMock = mockFetch();
     const { updateSpy, handler } = setup();
 
     const res = await executeTool(handler, 'autotask_update_ticket', {
-      id: 153715,
-      assignedResourceID: 29682943,
-      assignedResourceRoleID: 29683355,
+      id: 100001,
+      assignedResourceID: 40000002,
+      assignedResourceRoleID: 40000010,
     });
 
     expect(res.isError).toBe(true);
@@ -143,9 +143,9 @@ describe('execute_tool argument validation', () => {
 
   it('still runs a valid call through execute_tool', async () => {
     const { updateSpy, handler } = setup();
-    const res = await executeTool(handler, 'autotask_update_ticket', { ticketId: 153715, priority: 2 });
+    const res = await executeTool(handler, 'autotask_update_ticket', { ticketId: 100001, priority: 2 });
     expect(res.isError).toBeFalsy();
-    expect(updateSpy).toHaveBeenCalledWith(153715, expect.objectContaining({ priority: 2 }));
+    expect(updateSpy).toHaveBeenCalledWith(100001, expect.objectContaining({ priority: 2 }));
   });
 
   it('accepts a decimal estimatedHours on update_ticket and passes it through', async () => {
@@ -185,13 +185,13 @@ describe('execute_tool argument validation', () => {
   });
 
   it('a valid call reaches Autotask as PATCH /Tickets with the id in the body', async () => {
-    const fetchMock = mockFetch(200, { itemId: 153715 });
+    const fetchMock = mockFetch(200, { itemId: 100001 });
     const handler = new AutotaskToolHandler(new AutotaskService(config, logger), logger);
-    const res = await executeTool(handler, 'autotask_update_ticket', { ticketId: 153715, priority: 2 });
+    const res = await executeTool(handler, 'autotask_update_ticket', { ticketId: 100001, priority: 2 });
     expect(res.isError).toBeFalsy();
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(init.method).toBe('PATCH');
-    expect(JSON.parse(init.body as string)).toMatchObject({ id: 153715, priority: 2 });
+    expect(JSON.parse(init.body as string)).toMatchObject({ id: 100001, priority: 2 });
   });
 });
 
@@ -202,7 +202,7 @@ describe('direct tools/call argument validation (the SDK does not validate)', ()
     const updateSpy = jest.spyOn(service, 'updateTicket').mockResolvedValue(undefined);
     const handler = new AutotaskToolHandler(service, logger);
 
-    const res = await handler.callTool('autotask_update_ticket', { id: 153715, priority: 2 });
+    const res = await handler.callTool('autotask_update_ticket', { id: 100001, priority: 2 });
 
     expect(res.isError).toBe(true);
     expect(res.content[0].text).toContain("did you mean 'ticketId'");
@@ -256,15 +256,15 @@ describe('AutotaskHttpClient refuses writes without a valid record id', () => {
 
   it('update() with a valid id still sends the PATCH', async () => {
     const fetchMock = mockFetch();
-    await client().update('Tickets', 153715, { priority: 1 });
+    await client().update('Tickets', 100001, { priority: 1 });
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(JSON.parse(init.body as string)).toEqual({ id: 153715, priority: 1 });
+    expect(JSON.parse(init.body as string)).toEqual({ id: 100001, priority: 1 });
   });
 });
 
 describe('impersonation / permissions hint', () => {
   const impersonating = () =>
-    new AutotaskHttpClient('user@example.com', 'secret', 'CODE', API_URL, logger, 29682886);
+    new AutotaskHttpClient('user@example.com', 'secret', 'CODE', API_URL, logger, 12345678);
 
   it('is not appended to a failure the request itself caused', async () => {
     mockFetch(500, { errors: ['No matching records found'] });
@@ -276,7 +276,7 @@ describe('impersonation / permissions hint', () => {
   it('is appended, worded as a possible cause, on a 403', async () => {
     mockFetch(403, { errors: ['Forbidden'] });
     const err = (await impersonating().update('Tickets', 1, { priority: 1 }).catch((e: Error) => e)) as Error;
-    expect(err.message).toContain('29682886');
+    expect(err.message).toContain('12345678');
     expect(err.message).toContain('one possible cause');
   });
 
@@ -323,7 +323,7 @@ describe('autotask_search_tickets searchTerm', () => {
 });
 
 describe('createContact uses the Companies/{id}/Contacts child route', () => {
-  // POST /Contacts returns an HTML 404 on webservices29 (seen 2026-11-08);
+  // POST /Contacts has been seen to return an HTML 404;
   // contacts are a child entity, so create goes through the parent company.
   const service = () => {
     const s = new AutotaskService(config, logger);

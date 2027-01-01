@@ -33,7 +33,7 @@ function deferred<T>(): Deferred<T> {
 }
 const flush = async (n = 20) => { for (let i = 0; i < n; i++) await Promise.resolve(); };
 
-const NAMES: Record<number, string> = { 0: 'IT Simply Ltd', 572: 'Acme Ltd' };
+const NAMES: Record<number, string> = { 0: 'Contoso Ltd', 572: 'Acme Ltd' };
 
 function makeService() {
   const service = new AutotaskService(mockConfig, logger);
@@ -199,7 +199,7 @@ describe('enrichment through the tool handler', () => {
     expect(rawText(res)).not.toBe(JSON.stringify(body));
     // Output unchanged: each item still carries `company` resolved from its id.
     for (const item of items) {
-      expect(item.company).toBe(item.companyID === 0 ? 'IT Simply Ltd' : 'Acme Ltd');
+      expect(item.company).toBe(item.companyID === 0 ? 'Contoso Ltd' : 'Acme Ltd');
     }
   });
 

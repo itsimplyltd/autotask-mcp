@@ -2453,8 +2453,8 @@ export class AutotaskToolHandler {
       this.assertValidArguments(name, rawArgs);
 
       // autotask_execute_tool returns its inner handler's result unchanged, so
-      // the untrusted-content decision must follow the tool that actually ran
-      // (ATM-022). Marking happens once, here, never inside the dispatch.
+      // the untrusted-content decision must follow the tool that actually ran.
+      // Marking happens once, here, never inside the dispatch.
       const markName = name === 'autotask_execute_tool' && typeof args.toolName === 'string'
         ? args.toolName
         : name;
@@ -2527,7 +2527,7 @@ export class AutotaskToolHandler {
           this.logger.debug(`Successfully executed tool: ${name}`);
           const webBase = await resolveWebBase(this.autotaskService);
           return withCardModelNote({
-            // IT Simply fork: the text carries the full ticket (upstream's WYREAI-527 format), wrapped in the
+            // This fork: the text carries the full ticket (upstream's WYREAI-527 format), wrapped in the
             // untrusted-content marker so the model sees client-authored text flagged as data.
             content: [{ type: 'text', text: markUntrustedContent(markName, formatTicketDetailsText(data, card, recentNotes)) }],
             _meta: buildCardMeta(card, { id: data.id, companyID: data.companyID }),
