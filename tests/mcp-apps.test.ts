@@ -269,7 +269,7 @@ describe('MCP Apps ticket card', () => {
       expect(result.isError).toBeFalsy();
       expect(result.content).toHaveLength(2); // [0] the ticket, [1] the display note
       expect(result.content[0].type).toBe('text');
-      // IT Simply fork: content carries the whole result, wrapped as untrusted,
+      // This fork: content carries the whole result, wrapped as untrusted,
       // so clients that ignore structuredContent still see the description.
       expect(result.content[0].text).toContain('T20260717.0042');
       expect(result.content[0].text).toContain('nobody can connect since 8am');

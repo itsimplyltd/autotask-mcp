@@ -105,27 +105,27 @@ describe('completed tickets', () => {
   const NOT_COMPLETE = { op: 'noteq', field: 'status', value: 5 };
 
   test('a whole ticket number finds the ticket whatever its status', async () => {
-    const r = await nested(autotaskWith(1), 'autotask_search_tickets', { searchTerm: ' t20260414.0108 ' });
+    const r = await nested(autotaskWith(1), 'autotask_search_tickets', { searchTerm: ' t20200101.0001 ' });
     expect(filterOf('Tickets')).not.toContainEqual(NOT_COMPLETE);
-    expect(JSON.stringify(filterOf('Tickets'))).toContain('"t20260414.0108"');
+    expect(JSON.stringify(filterOf('Tickets'))).toContain('"t20200101.0001"');
     expect(bodyOf(r).message).not.toMatch(/Completed/);
   });
 
-  test.each([{ searchTerm: 'T20260414' }, { searchTerm: 'printer offline' }, { queueID: 8 }])('%j leaves them out and says so', async (args) => {
+  test.each([{ searchTerm: 'T20200101' }, { searchTerm: 'printer offline' }, { queueID: 8 }])('%j leaves them out and says so', async (args) => {
     const r = await nested(autotaskWith(1), 'autotask_search_tickets', args);
     expect(filterOf('Tickets')).toContainEqual(NOT_COMPLETE);
     expect(bodyOf(r).message).toMatch(/Completed tickets are not included/);
   });
 
   test('a chosen status is used as given, with no note', async () => {
-    const r = await nested(autotaskWith(1), 'autotask_search_tickets', { searchTerm: 'T20260414.0108', status: 5 });
+    const r = await nested(autotaskWith(1), 'autotask_search_tickets', { searchTerm: 'T20200101.0001', status: 5 });
     expect(filterOf('Tickets')).toContainEqual({ op: 'eq', field: 'status', value: 5 });
     expect(bodyOf(r).message).toBe('Found 1 tickets');
   });
 
   test('isTicketNumber wants the whole number', () => {
-    expect(['T20260414.0108', 't20260414.0108', 'T20260414.12345'].every(isTicketNumber)).toBe(true);
-    expect(['T20260414', 'T20260414.01', 'about T20260414.0108', '', undefined, 5].some(isTicketNumber)).toBe(false);
+    expect(['T20200101.0001', 't20200101.0001', 'T20200101.12345'].every(isTicketNumber)).toBe(true);
+    expect(['T20200101', 'T20200101.01', 'about T20200101.0001', '', undefined, 5].some(isTicketNumber)).toBe(false);
   });
 });
 

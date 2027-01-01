@@ -3,7 +3,7 @@
 // assignedResourceID) but TICKET_WRITABLE_FIELDS omitted it, so the role was
 // silently stripped and Autotask answered "When assigning a Resource, you must
 // assign both a assignedResourceID and assignedResourceRoleID" (HTTP 500).
-// Found 2026-10-04 creating a Monitoring Alert ticket; upstream has the same fix.
+// Upstream has the same fix.
 
 jest.mock('autotask-node', () => ({
   AutotaskClient: {
@@ -62,14 +62,14 @@ describe('assignedResourceRoleID reaches the ticket payload', () => {
       title: 'EDR disconnected',
       description: 'Assigned with a role',
       dueDateTime: '2026-10-07T04:00:00Z',
-      assignedResourceID: 29682898,
-      assignedResourceRoleID: 29683355,
+      assignedResourceID: 40000001,
+      assignedResourceRoleID: 40000010,
     });
 
     expect(result.isError).toBeFalsy();
     const body = lastRequestBody(fetchMock);
-    expect(body.assignedResourceID).toBe(29682898);
-    expect(body.assignedResourceRoleID).toBe(29683355);
+    expect(body.assignedResourceID).toBe(40000001);
+    expect(body.assignedResourceRoleID).toBe(40000010);
   });
 
   test('on autotask_update_ticket', async () => {
@@ -78,13 +78,13 @@ describe('assignedResourceRoleID reaches the ticket payload', () => {
 
     const result = await handler.callTool('autotask_update_ticket', {
       ticketId: 19999,
-      assignedResourceID: 29682898,
-      assignedResourceRoleID: 29683355,
+      assignedResourceID: 40000001,
+      assignedResourceRoleID: 40000010,
     });
 
     expect(result.isError).toBeFalsy();
     const body = lastRequestBody(fetchMock);
-    expect(body.assignedResourceID).toBe(29682898);
-    expect(body.assignedResourceRoleID).toBe(29683355);
+    expect(body.assignedResourceID).toBe(40000001);
+    expect(body.assignedResourceRoleID).toBe(40000010);
   });
 });

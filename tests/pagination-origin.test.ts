@@ -1,4 +1,4 @@
-/** ATM-020: pagination URLs from responses must never redirect credentials. */
+/** Pagination URLs from responses must never redirect credentials. */
 import { assertSamePaginationOrigin, AutotaskHttpClient, _resetRateLimitCooldowns } from '../src/services/autotask-http';
 import { _resetZoneUrlCache } from '../src/utils/config';
 

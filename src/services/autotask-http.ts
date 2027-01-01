@@ -550,7 +550,7 @@ function assertPlainPath(method: string, path: string): void {
   }
 }
 
-// ITSL GW-001 (10 Oct 2026): on a non-GET, a '?' or '#' (raw or percent-encoded)
+// On a non-GET, a '?' or '#' (raw or percent-encoded)
 // let a write endpoint pass a gateway check that matched the path's end against
 // /query. GETs keep query strings. The one query a non-GET may carry is Autotask
 // paging: POST /<Entity>/query/next?paging=<encoded json>.
@@ -566,7 +566,7 @@ function assertNoQueryInWritePath(method: string, path: string): void {
 
 
 /**
- * ATM-020: validate a pagination URL taken from an Autotask response before
+ * Validate a pagination URL taken from an Autotask response before
  * credentials are sent to it. Returns the absolute URL to follow, or throws.
  *
  * Requires https, no userinfo, an origin exactly equal to the base URL's
@@ -1026,7 +1026,7 @@ export class AutotaskHttpClient {
       // body as the initial query; a GET returns HTTP 405 ("does not support
       // http method 'GET'"), which silently truncates large result sets (e.g.
       // the company name cache never loads past the first page).
-      // ATM-020: never send credentials to a host the response merely names.
+      // Never send credentials to a host the response merely names.
       const nextUrl = assertSamePaginationOrigin(
         resp.pageDetails.nextPageUrl,
         await this.baseUrl(),

@@ -91,7 +91,7 @@ describe('WYREAI-527 autotask_get_ticket_details content text', () => {
     expect(text).toContain('Triage: Confirmed on two laptops.');
 
     // Full record follows, so UDFs and every other fetched field reach the model.
-    // IT Simply fork: the whole text is wrapped in <autotask-data> markers (plus a trailer) as untrusted content.
+    // This fork: the whole text is wrapped in <autotask-data> markers (plus a trailer) as untrusted content.
     const afterLabel = text.slice(text.indexOf('Full ticket record (JSON):') + 'Full ticket record (JSON):'.length);
     const json = afterLabel.slice(0, afterLabel.indexOf('</autotask-data>')).trim();
     const record = JSON.parse(json);
@@ -205,7 +205,7 @@ describe('WYREAI-527 time entry search keeps internalNotes', () => {
 
     const result = await handler.callTool('autotask_search_time_entries', { ticketId: 48217 });
     expect(result.isError).toBeFalsy();
-    // search_time_entries is wrapped in the untrusted-content marker (ATM-022).
+    // search_time_entries is wrapped in the untrusted-content marker.
     const unwrapMarker = (t: string) => { const m = /^<autotask-data>\n([\s\S]*)\n<\/autotask-data>/.exec(t); return m ? m[1] : t; };
     const body = JSON.parse(unwrapMarker(result.content[0].text));
     expect(body.items[0].internalNotes).toBe('Customer declined the extended warranty');

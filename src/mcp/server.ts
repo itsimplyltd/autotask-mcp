@@ -35,7 +35,7 @@ import {
   assertRequireSignedHeaders,
   effectiveMinVersion,
   handleGatewayRequest,
-} from '../itsl/s2s-v3.js';
+} from '../s2s/s2s-v3.js';
 
 /** Audience cred-router passes for vendor 'autotask' (finishSignedProxyRequest aud defaults to the vendor id). */
 const S2S_AUDIENCE = 'autotask';

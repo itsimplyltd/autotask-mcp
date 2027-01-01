@@ -1,6 +1,6 @@
 // Copyright IT Simply Ltd. Pins the vendored verifier and runs the shared vectors
-// (tests/fixtures/s2s-v3-vectors.json, canonical copy in itsimplyltd/MCP-Gateway
-// s2s/s2s-v3-vectors.json) through it. Ported from s2s/s2s-v3.test.ts.
+// (tests/fixtures/s2s-v3-vectors.json, canonical copy
+// s2s/s2s-v3-vectors.json in the gateway repository) through it. Ported from s2s/s2s-v3.test.ts.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -16,9 +16,9 @@ import {
   canonicalV3,
   parseV3Header,
   assertRequireSignedHeaders,
-} from '../src/itsl/s2s-v3';
+} from '../src/s2s/s2s-v3';
 
-const PINNED_SHA256 = '3160ee243febcf990c4eb84f514c254a7d9a98592fa1d9b53888f1ad0dde11b0';
+const PINNED_SHA256 = '0559e414e032b8ac2935fddca299f96269135cbd85d4f7e74792a184f6548ba4';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const vectors: any = JSON.parse(readFileSync(join(__dirname, 'fixtures', 's2s-v3-vectors.json'), 'utf8'));
@@ -39,8 +39,8 @@ function args(c: any, cache: NonceCache) {
 }
 
 describe('vendored s2s-v3.ts', () => {
-  it('is byte-identical to the canonical MCP-Gateway copy (sha256 pin)', () => {
-    const bytes = readFileSync(join(__dirname, '..', 'src', 'itsl', 's2s-v3.ts'));
+  it('is byte-identical to the canonical copy (sha256 pin)', () => {
+    const bytes = readFileSync(join(__dirname, '..', 'src', 's2s', 's2s-v3.ts'));
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(PINNED_SHA256);
   });
 });

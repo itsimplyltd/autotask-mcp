@@ -1,8 +1,8 @@
-// TEST HELPERS ONLY. Ports of cred-router's signers (MCP-Gateway cred-router/src/s2sV3.js
+// TEST HELPERS ONLY. Ports of cred-router's signers (cred-router/src/s2sV3.js
 // s2sHeaderV3, and index.js s2sHeader for legacy v1). Never imported by src/.
 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { INGRESS_EXEMPT_HEADERS } from '../../src/itsl/s2s-v3';
+import { INGRESS_EXEMPT_HEADERS } from '../../src/s2s/s2s-v3';
 
 const sha256hex = (v: Buffer | string): string => createHash('sha256').update(v).digest('hex');
 

@@ -85,7 +85,7 @@ function trueOrFalse(name: string, value: unknown): boolean {
   throw new Error(`${name} must be true or false, not ${JSON.stringify(value)}.`);
 }
 
-/** A whole ticket number, such as T20260414.0108. */
+/** A whole ticket number, such as T20200101.0001. */
 export function isTicketNumber(term: unknown): boolean {
   return typeof term === 'string' && /^T\d{8}\.\d{4,}$/i.test(term.trim());
 }
@@ -419,7 +419,7 @@ export class AutotaskService {
       this.logger.debug('Creating contact:', contact);
       // Contacts are a child entity of Companies: the documented create route
       // is POST /Companies/{companyID}/Contacts. The collection-level
-      // POST /Contacts returns an HTML 404 on our zone (webservices29), the
+      // POST /Contacts has been seen to return an HTML 404, the
       // same behaviour updateContact() works around below. companyID 0 is the
       // root company and is valid, so test for null/undefined, not falsiness.
       const companyID = (contact as Record<string, any>).companyID;

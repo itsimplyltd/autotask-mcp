@@ -1,5 +1,5 @@
-# IT Simply scheduled dependency audit. Runs daily at 17:00 UTC (05:00/06:00 NZ) so a failure
-# reaches the 06:47 NZ digest. A failed scheduled run emails the repo admins by GitHub's default
+# Scheduled dependency audit. Runs daily at 17:00 UTC so a failure
+# reaches the morning digest. A failed scheduled run emails the repo admins by GitHub's default
 # notification behaviour; no other notification is wired up on purpose.
 #
 # Two jobs, no dependency between them:
